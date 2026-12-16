@@ -879,6 +879,15 @@ html:has(.site-search-modal[open]) {
 }
 
 @media (max-width: 760px) {
+  .site-header {
+    position: relative;
+  }
+
+  /* The mobile header stays on the cover even past the desktop scroll threshold. */
+  .site-header.is-article-route {
+    --theme-text: white;
+  }
+
   .brand {
     min-height: 38px;
     padding: 0;
@@ -963,6 +972,11 @@ html:has(.site-search-modal[open]) {
     cursor: pointer;
     font: inherit;
     padding: 0;
+  }
+
+  .site-header :is(.brand, .tool-button, .mobile-menu-button):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
 
   .brand::after,
@@ -1152,14 +1166,11 @@ html:has(.site-search-modal[open]) {
   }
 }
 
-.site-header:is(:not(.is-article-route), .is-scrolled) :is(.brand:where(:not(:hover, :focus-visible)), .main-nav, .tool-nav) {
-  border-radius: 999px;
-  background: var(--header-capsule-bg);
-  backdrop-filter: blur(20px);
-}
-
 @media (width > 760px) {
   .site-header:is(:not(.is-article-route), .is-scrolled) :is(.brand:where(:not(:hover, :focus-visible)), .main-nav, .tool-nav) {
+    border-radius: 999px;
+    background: var(--header-capsule-bg);
+    backdrop-filter: blur(20px);
     box-shadow: var(--header-capsule-shadow);
   }
 }
