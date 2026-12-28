@@ -23,6 +23,7 @@ vi.mock('~~/server/utils/prisma', () => ({ prisma: prismaMock }))
 const {
   claimNextKnowledgeJob,
   enqueueKnowledgeJob,
+  finishDisabledJobs,
   failKnowledgeJob,
   recoverStaleKnowledgeJobs
 } = await import('../server/services/knowledge/knowledge-job.service')
@@ -62,6 +63,14 @@ describe('knowledge job queue', () => {
     prismaMock.$transaction.mockResolvedValue([])
     prismaMock.knowledgeDocument.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.knowledgeFile.updateMany.mockResolvedValue({ count: 1 })
+  })
+
+  it.each([{ postId: 7 }, { knowledgeFileId: 3 }])('releases only active jobs for a disabled target %j', async target => {
+    await finishDisabledJobs(target)
+    expect(prismaMock.knowledgeSyncJob.updateMany).toHaveBeenCalledWith({
+      where: { ...target, status: { in: ['PENDING', 'RUNNING'] } },
+      data: expect.objectContaining({ status: 'COMPLETED', activeKey: null, lockedBy: null, finishedAt: expect.any(Date) })
+    })
   })
 
   it('deduplicates pending and running jobs for the same target', async () => {
@@ -113,7 +122,7 @@ describe('knowledge job queue', () => {
       data: expect.objectContaining({ status: 'PENDING', error: 'provider unavailable' })
     }))
     expect(prismaMock.knowledgeDocument.updateMany).toHaveBeenCalledWith({
-      where: { postId: 7 },
+      where: { postId: 7, enabled: true },
       data: { status: 'PENDING', lastError: 'provider unavailable' }
     })
   })

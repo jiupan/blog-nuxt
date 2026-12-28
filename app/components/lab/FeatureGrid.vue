@@ -19,11 +19,11 @@
       @keydown.enter.prevent="$emit('openFeature', feature)"
       @keydown.space.prevent="$emit('openFeature', feature)"
     >
-      <span class="hud-corner top-left" aria-hidden="true"></span>
-      <span class="hud-corner top-right" aria-hidden="true"></span>
-      <span class="hud-corner bottom-left" aria-hidden="true"></span>
-      <span class="hud-corner bottom-right" aria-hidden="true"></span>
-      <span v-if="feature.wide || feature.tall" class="shimmer" aria-hidden="true"></span>
+      <span class="hud-corner top-left" aria-hidden="true" />
+      <span class="hud-corner top-right" aria-hidden="true" />
+      <span class="hud-corner bottom-left" aria-hidden="true" />
+      <span class="hud-corner bottom-right" aria-hidden="true" />
+      <span v-if="feature.wide || feature.tall" class="shimmer" aria-hidden="true" />
 
       <component :is="feature.icon" class="watermark-icon" aria-hidden="true" :stroke-width="1" />
 
@@ -41,7 +41,7 @@
           <div class="feature-copy">
             <div class="feature-subtitle">
               <span>{{ feature.subtitle }}</span>
-              <i></i>
+              <i />
             </div>
             <h2>{{ feature.title }}</h2>
           </div>
@@ -49,22 +49,22 @@
 
         <div v-if="feature.hasVisual && feature.tall" class="feature-visual" aria-hidden="true">
           <div>
-            <span></span>
-            <i class="data-bar"></i>
+            <span />
+            <i class="data-bar" />
           </div>
           <div>
-            <span></span>
-            <i class="data-bar"></i>
+            <span />
+            <i class="data-bar" />
           </div>
           <div>
-            <span></span>
-            <i class="data-bar"></i>
+            <span />
+            <i class="data-bar" />
           </div>
         </div>
 
         <footer class="feature-status">
           <span>
-            <i></i>
+            <i />
             Active
           </span>
           <b>{{ feature.sysId }}</b>

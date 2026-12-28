@@ -2,7 +2,6 @@ import type { Component } from 'vue'
 import { mergeFooterArchiveLinks, parseFooterBottomLinks, publicArchivePath } from '~/utils/footer-links'
 import type { ApiResult } from '~~/types/api'
 import type { MenuGroup as ApiMenuGroup, MenuItem as ApiMenuItem } from '~~/types/dto/menu'
-import type { PublicPostListPayload } from '~~/types/dto/post'
 import type { TaxonomyItem as ApiTaxonomyItem } from '~~/types/dto/taxonomy'
 import {
   Archive as ArchiveIcon,
@@ -114,7 +113,7 @@ export async function useSiteNavigation() {
 
   useHead({
     meta: computed(() => {
-      const meta: Array<Record<string, string>> = []
+      const meta: { name: 'keywords', content: string }[] = []
       if (siteSettings.value.seo_keywords) {
         meta.push({ name: 'keywords', content: siteSettings.value.seo_keywords })
       }
@@ -127,7 +126,7 @@ export async function useSiteNavigation() {
     useFetch<ApiResult<TaxonomyItem[]>>('/api/tags'),
     useFetch<ApiResult<MenuGroup | null>>('/api/menus'),
     useFetch<ApiResult<MenuGroup | null>>('/api/menus/FOOTER'),
-    useFetch<ApiResult<PublicPostListPayload>>('/api/posts', { query: { page: 1, pageSize: 1 } })
+    useFetch<ApiResult<{ total: number }>>('/api/post-count')
   ])
 
   const categories = computed(() => categoryData.value?.data || [])

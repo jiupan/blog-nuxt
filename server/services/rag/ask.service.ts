@@ -64,9 +64,10 @@ export type BlogAskResult = {
   relatedPosts: BlogAskRelatedPost[]
 }
 
-export async function askBlog(question: string): Promise<BlogAskResult> {
+export async function askBlog(question: string, includePrivateFiles = false): Promise<BlogAskResult> {
   const settings = await getKnowledgeRuntimeSettings()
   const results = await searchPostChunks({
+    includePrivateFiles,
     query: question,
     limit: settings.topK
   })

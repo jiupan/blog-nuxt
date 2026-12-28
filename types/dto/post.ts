@@ -26,7 +26,11 @@ export type PostSummary = {
   publishedAt?: string | Date | null
 }
 
-export type PublicPostListPayload = PaginationPayload<PostSummary>
+export type PublicPostCard = Pick<PostSummary,
+  'id' | 'title' | 'slug' | 'cover' | 'summary' | 'publishedAt' | 'createdAt' |
+  'isPinned' | 'pinnedAt' | 'viewCount' | 'categoryId' | 'category' | 'tags'>
+
+export type PublicPostListPayload = PaginationPayload<PublicPostCard>
 
 export type HomeHeroPost = Pick<PostSummary, 'id' | 'slug' | 'title' | 'cover' | 'isPinned'>
 export type HomeHeroPayload = {
@@ -42,7 +46,7 @@ export type FooterReadingPayload = {
   recent: FooterReadingPost[]
 }
 
-export type PublicArchivePayload = PaginationPayload<PostSummary> & {
+export type PublicArchivePayload = PaginationPayload<PublicPostCard> & {
   years: number[]
 }
 

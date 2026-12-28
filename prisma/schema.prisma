@@ -127,12 +127,22 @@ model Post {
   publishedAt              DateTime?
   contentUpdatedAt         DateTime?
   agentPublication         AgentPublication?
+  slugRecords              PostSlug[]
 
   @@index([slug])
   @@index([status])
   @@index([isPinned, pinnedAt])
   @@index([publishedAt])
   @@index([categoryId])
+}
+
+// One namespace for current and previous article URLs, maintained by the Post trigger.
+model PostSlug {
+  slug   String @id
+  postId Int
+  post   Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
 }
 
 model AgentApiKey {
@@ -522,6 +532,7 @@ model KnowledgeFile {
   extension      String
   size           Int
   fileHash       String
+  readerVisible  Boolean                 @default(false)
   enabled        Boolean                 @default(true)
   status         KnowledgeDocumentStatus @default(PENDING)
   chunkCount     Int                     @default(0)

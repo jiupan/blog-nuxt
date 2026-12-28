@@ -66,6 +66,7 @@ const [{ data, error, pending, refresh }, { data: otherData, refresh: refreshOth
   useFetch<ApiResult<TaxonomyOverviewPayload>>(`/api/taxonomies/${props.kind}`),
   useFetch<ApiResult<TaxonomyItem[]>>(`/api${otherPath}`)
 ])
+if (import.meta.server && error.value) throw publicPageError(error.value)
 const items = computed(() => data.value?.data.items || [])
 const siteName = computed(() => settings.value.site_title || config.public.siteName || 'Jiupan Blog')
 
@@ -103,7 +104,7 @@ async function retry() {
   await Promise.all([refresh(), refreshOther()])
 }
 
-useSeoMeta({
+usePageSeo({
   title: () => `${label} - ${siteName.value}`,
   description: () => `按${label}浏览 ${siteName.value} 的文章。`
 })

@@ -4,9 +4,9 @@
       <div class="typewriter">SYS.INIT // 2026.x</div>
       <div class="hud-status">STATUS: ONLINE</div>
       <div class="hud-bars">
-        <span></span>
-        <span></span>
-        <span></span>
+        <span />
+        <span />
+        <span />
       </div>
     </div>
 

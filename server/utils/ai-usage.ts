@@ -11,7 +11,7 @@ const ipWindows = createFixedWindowStore()
 
 export const requireLabUser = requireUser
 
-export async function withAiUsage<T>(event: H3Event, feature: string, handler: () => Promise<T>) {
+export async function withAiUsage<T>(event: H3Event, feature: string, handler: (user: Awaited<ReturnType<typeof requireLabUser>>) => Promise<T>) {
   const user = await requireLabUser(event)
   const settings = await getKnowledgeRuntimeSettings()
   consumeFixedWindow(userWindows, `user:${user.id}`, aiUsagePolicy.userWindowMs, aiUsagePolicy.userWindowLimit, () => {
@@ -20,5 +20,5 @@ export async function withAiUsage<T>(event: H3Event, feature: string, handler: (
   consumeFixedWindow(ipWindows, `ip:${getClientIp(event)}`, aiUsagePolicy.ipWindowMs, settings.ipHourlyLimit, () => {
     throw createAiRateLimitedError('当前网络请求过于频繁，请稍后再试')
   })
-  return withUsageLedger(event, { userId: user.id }, feature, user.role === 'ADMIN' ? null : settings.dailyUserLimit, handler)
+  return withUsageLedger(event, { userId: user.id }, feature, user.role === 'ADMIN' ? null : settings.dailyUserLimit, () => handler(user))
 }

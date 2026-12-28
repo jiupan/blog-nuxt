@@ -6,10 +6,11 @@ import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { badRequest, notFound } from '~~/server/utils/api-error'
 import { prisma } from '~~/server/utils/prisma'
-import { hashPostKnowledgeSource, indexPost } from '~~/server/services/rag/indexer.service'
+import { hashPostKnowledgeSource, preparePostIndex, type RebuildIndexResult } from '~~/server/services/rag/indexer.service'
+import { replacePostChunks } from '../rag/post-chunk.repository'
 import { refreshKnowledgeDocumentState } from './knowledge-state.service'
 import { syncKnowledgeFileContent } from '../knowledge-files/knowledge-file.service'
-import { enqueueKnowledgeJob } from './knowledge-job.service'
+import { enqueueKnowledgeJob, finishDisabledJobs } from './knowledge-job.service'
 
 const postInclude = {
   category: true,
@@ -57,7 +58,6 @@ export async function getKnowledgeOverview() {
 }
 
 export async function listKnowledgeDocuments(input: z.infer<typeof knowledgeListQuerySchema>) {
-  await refreshAllKnowledgeStates()
   const where: Prisma.KnowledgeDocumentWhereInput = {
     ...(input.status ? { status: input.status } : {}),
     ...(input.search ? { post: { title: { contains: input.search, mode: 'insensitive' } } } : {})
@@ -66,7 +66,7 @@ export async function listKnowledgeDocuments(input: z.infer<typeof knowledgeList
     prisma.knowledgeDocument.findMany({
       where,
       include: { post: { select: { id: true, title: true, slug: true, status: true, updatedAt: true } } },
-      orderBy: [{ updatedAt: 'desc' }],
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize
     }),
@@ -90,24 +90,25 @@ export async function getKnowledgeDocument(postId: number) {
   return { ...document, chunks }
 }
 
-export async function setKnowledgeEnabled(postId: number, enabled: boolean) {
+export async function setKnowledgeEnabled(postId: number, enabled: boolean, createOnly = false) {
   const post = enabled ? await getIndexablePost(postId) : await getExistingPost(postId)
   const sourceHash = hashPostKnowledgeSource(post)
 
   if (!enabled) {
     await prisma.$transaction([
-      prisma.postChunk.deleteMany({ where: { postId } }),
       prisma.knowledgeDocument.upsert({
         where: { postId },
         create: { postId, enabled: false, status: 'DISABLED', sourceHash },
         update: { enabled: false, status: 'DISABLED', sourceHash, indexedHash: null, chunkCount: 0, tokenCount: 0, lastError: null }
-      })
+      }),
+      finishDisabledJobs({ postId }),
+      prisma.postChunk.deleteMany({ where: { postId } })
     ])
   } else {
     await prisma.knowledgeDocument.upsert({
       where: { postId },
       create: { postId, enabled: true, status: 'PENDING', sourceHash },
-      update: { enabled: true, sourceHash, status: 'PENDING', lastError: null }
+      update: createOnly ? {} : { enabled: true, sourceHash, status: 'PENDING', lastError: null }
     })
   }
 
@@ -116,6 +117,8 @@ export async function setKnowledgeEnabled(postId: number, enabled: boolean) {
 
 export async function syncKnowledgePost(postId: number) {
   await getIndexablePost(postId)
+  const document = await prisma.knowledgeDocument.findUnique({ where: { postId } })
+  if (!document?.enabled) throw badRequest('请先启用该文章的知识库索引')
   return enqueueKnowledgeJob({ type: 'SINGLE_POST', postId, totalItems: 1 })
 }
 
@@ -146,7 +149,7 @@ export async function executeFullKnowledgeSync(
       successItems += 1
     } catch (error) {
       failedItems += 1
-      await prisma.knowledgeDocument.updateMany({ where: { postId }, data: { status: 'FAILED', lastError: getErrorMessage(error) } })
+      await prisma.knowledgeDocument.updateMany({ where: { postId, enabled: true }, data: { status: 'FAILED', lastError: getErrorMessage(error) } })
     }
     await onProgress({ completedItems: successItems + failedItems, successItems, failedItems })
   }
@@ -156,7 +159,7 @@ export async function executeFullKnowledgeSync(
       successItems += 1
     } catch (error) {
       failedItems += 1
-      await prisma.knowledgeFile.updateMany({ where: { id }, data: { status: 'FAILED', lastError: getErrorMessage(error) } })
+      await prisma.knowledgeFile.updateMany({ where: { id, enabled: true }, data: { status: 'FAILED', lastError: getErrorMessage(error) } })
     }
     await onProgress({ completedItems: successItems + failedItems, successItems, failedItems })
   }
@@ -171,35 +174,61 @@ export async function listRagQueryLogs() {
   return prisma.ragQueryLog.findMany({ take: 100, orderBy: { createdAt: 'desc' }, include: { user: { select: { username: true } } } })
 }
 
-async function refreshAllKnowledgeStates() {
-  const documents = await prisma.knowledgeDocument.findMany({ where: { enabled: true }, select: { postId: true } })
-  await Promise.all(documents.map((item) => refreshKnowledgeDocumentState(item.postId)))
-}
-
 export async function executeKnowledgePostSync(postId: number) {
   const post = await getIndexablePost(postId)
   const sourceHash = hashPostKnowledgeSource(post)
-  await prisma.knowledgeDocument.upsert({
-    where: { postId },
-    create: { postId, enabled: true, status: 'SYNCING', sourceHash },
-    update: { enabled: true, status: 'SYNCING', sourceHash, lastError: null }
+  const started = await prisma.knowledgeDocument.updateMany({
+    where: { postId, enabled: true },
+    data: { status: 'SYNCING', sourceHash, lastError: null }
   })
-  const result = await indexPost(post)
-  const latestPost = await getIndexablePost(postId)
-  if (hashPostKnowledgeSource(latestPost) !== sourceHash) {
-    throw new Error('文章在同步期间发生更新，任务将自动重试')
-  }
-  const chunks = await prisma.postChunk.aggregate({ where: { postId }, _count: { id: true }, _sum: { tokenCount: true } })
-  const document = await prisma.knowledgeDocument.update({
-    where: { postId },
-    data: {
-      status: 'SYNCED', indexedHash: sourceHash, sourceHash,
-      chunkCount: chunks._count.id, tokenCount: chunks._sum.tokenCount || 0,
-      embeddingModel: result.embeddingModel, embeddingDim: result.embeddingDim,
-      lastIndexedAt: new Date(), lastError: null
+  // A stale queued job must never re-enable an article.
+  if (!started.count) return null
+  const { chunks, embeddings, embeddingModel, embeddingDim } = await preparePostIndex(post)
+  return prisma.$transaction(async tx => {
+    // Lock the document before replacing chunks, in the same order as disable.
+    const committed = await tx.knowledgeDocument.updateMany({
+      where: { postId, enabled: true, status: 'SYNCING', sourceHash },
+      data: {
+        status: 'SYNCED', indexedHash: sourceHash, chunkCount: chunks.length,
+        tokenCount: chunks.reduce((sum, chunk) => sum + chunk.tokenCount, 0),
+        embeddingModel, embeddingDim, lastIndexedAt: new Date(), lastError: null
+      }
+    })
+    if (!committed.count) return null
+    const latest = await tx.post.findUnique({ where: { id: postId }, include: postInclude })
+    if (!latest || latest.status !== PostStatus.PUBLISHED || hashPostKnowledgeSource(latest) !== sourceHash
+      || latest.slug !== post.slug || latest.summary !== post.summary) {
+      throw new Error('文章在同步期间发生更新，任务将自动重试')
     }
+    await replacePostChunks(tx, postId, chunks, embeddings, embeddingModel, embeddingDim)
+    return { chunks: chunks.length, embeddingModel, embeddingDim }
   })
-  return { document, result }
+}
+
+// Preserve the synchronous, articles-only response of the legacy admin API.
+export async function rebuildPublishedPostIndex(): Promise<RebuildIndexResult> {
+  const documents = await prisma.knowledgeDocument.findMany({
+    where: { enabled: true, post: { status: PostStatus.PUBLISHED, publishedAt: { lte: new Date() } } },
+    select: { postId: true }
+  })
+  const result = { indexedPosts: 0, chunks: 0, embeddingModel: '', embeddingDim: 1536 }
+  for (const { postId } of documents) {
+    try {
+      const index = await executeKnowledgePostSync(postId)
+      if (!index) continue
+      result.indexedPosts++
+      result.chunks += index.chunks
+      result.embeddingModel = index.embeddingModel
+      result.embeddingDim = index.embeddingDim
+    } catch (error) {
+      await prisma.knowledgeDocument.updateMany({
+        where: { postId, enabled: true, status: 'SYNCING' },
+        data: { status: 'FAILED', lastError: getErrorMessage(error) }
+      })
+      throw error
+    }
+  }
+  return result
 }
 
 async function getIndexablePost(postId: number) {

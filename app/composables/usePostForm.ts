@@ -14,6 +14,7 @@ export async function usePostForm(options: UsePostFormOptions) {
   const toast = useToast()
   const pending = ref(false)
   const loadError = ref(false)
+  let expectedUpdatedAt: string | undefined
   const generatingSummary = ref(false)
   const summaryGenerated = ref(false)
   const generatingSeoMeta = ref(false)
@@ -80,6 +81,7 @@ export async function usePostForm(options: UsePostFormOptions) {
     const { data, error } = await useFetch(`/api/admin/posts/${options.postId}`)
     loadError.value = Boolean(error.value || !data.value?.data)
     if (data.value?.data) {
+      expectedUpdatedAt = new Date(data.value.data.updatedAt).toISOString()
       Object.assign(form, {
         title: data.value.data.title,
         slug: data.value.data.slug,
@@ -128,7 +130,10 @@ export async function usePostForm(options: UsePostFormOptions) {
       if (options.mode === 'create') {
         await $fetch('/api/admin/posts', { method: 'POST', body })
       } else {
-        await $fetch(`/api/admin/posts/${options.postId}`, { method: 'PUT', body })
+        const saved = await $fetch(`/api/admin/posts/${options.postId}`, {
+          method: 'PUT', body: { ...body, expectedUpdatedAt }
+        })
+        expectedUpdatedAt = new Date(saved.data.updatedAt).toISOString()
         await saveRelations(relations)
       }
 
@@ -145,7 +150,7 @@ export async function usePostForm(options: UsePostFormOptions) {
       if (options.mode === 'create') {
         await navigateTo(listPath.value)
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '保存失败',
         description: getSaveErrorMessage(error),
@@ -235,7 +240,7 @@ export async function usePostForm(options: UsePostFormOptions) {
         color: 'success'
       })
       setTimeout(() => { summaryGenerated.value = false }, 2200)
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '生成失败',
         description: getAiErrorMessage(error),
@@ -281,7 +286,7 @@ export async function usePostForm(options: UsePostFormOptions) {
         color: 'success'
       })
       setTimeout(() => { seoMetaGenerated.value = false }, 2200)
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '生成失败',
         description: getAiErrorMessage(error),
@@ -334,7 +339,7 @@ export async function usePostForm(options: UsePostFormOptions) {
         color: 'success'
       })
       setTimeout(() => { relationsGenerated.value = false }, 2200)
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '生成失败',
         description: getAiErrorMessage(error),
@@ -379,7 +384,7 @@ export async function usePostForm(options: UsePostFormOptions) {
         color: 'success'
       })
       setTimeout(() => { writingAssistantGenerated.value = false }, 2200)
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '分析失败',
         description: getAiErrorMessage(error),
@@ -426,7 +431,7 @@ export async function usePostForm(options: UsePostFormOptions) {
         color: 'success'
       })
       setTimeout(() => { seoCheckGenerated.value = false }, 2200)
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '检查失败',
         description: getAiErrorMessage(error),
@@ -475,7 +480,13 @@ export async function usePostForm(options: UsePostFormOptions) {
     toast.add({ title: '标题已应用', description: '保存文章后才会写入数据库。', color: 'success' })
   }
 
-  function normalizeLoadedRelations(relations: any[]): PostRelationItem[] {
+  function normalizeLoadedRelations(relations: Array<{
+    relatedPostId: number
+    type: PostRelationItem['type']
+    source: PostRelationItem['source']
+    reason: string | null
+    post: { title: string, slug: string }
+  }>): PostRelationItem[] {
     return relations.map((relation) => ({
       relatedPostId: relation.relatedPostId,
       title: relation.post?.title || '未命名文章',
@@ -516,7 +527,7 @@ export async function usePostForm(options: UsePostFormOptions) {
       form.categoryId = created.data.id
       categoryCreatorOpen.value = false
       toast.add({ title: '分类已创建', description: '新分类已选中为当前文章分类。', color: 'success' })
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '分类创建失败',
         description: getTaxonomyErrorMessage(error, '分类'),
@@ -545,7 +556,7 @@ export async function usePostForm(options: UsePostFormOptions) {
       }
       tagCreatorOpen.value = false
       toast.add({ title: '标签已创建', description: '新标签已添加到当前文章。', color: 'success' })
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '标签创建失败',
         description: getTaxonomyErrorMessage(error, '标签'),
@@ -592,7 +603,7 @@ export async function usePostForm(options: UsePostFormOptions) {
     return ''
   }
 
-  function getSaveErrorMessage(error: any) {
+  function getSaveErrorMessage(error: unknown) {
     const rawMessage = getApiErrorRawMessage(error)
     const zodMessage = parseZodMessage(rawMessage)
 
@@ -615,14 +626,14 @@ export async function usePostForm(options: UsePostFormOptions) {
     return rawMessage || '保存时发生未知错误，请稍后重试。'
   }
 
-  function getAiErrorMessage(error: any) {
+  function getAiErrorMessage(error: unknown) {
     return getApiErrorMessage(error, {
       fallback: 'AI 摘要生成失败，请稍后重试。',
       unauthorized: '登录状态已失效，请重新登录后再试。'
     })
   }
 
-  function getTaxonomyErrorMessage(error: any, label: string) {
+  function getTaxonomyErrorMessage(error: unknown, label: string) {
     return getApiErrorMessage(error, {
       fallback: `${label}创建失败，请稍后重试。`,
       unauthorized: '登录状态已失效，请重新登录后再试。',
@@ -680,7 +691,7 @@ export async function usePostForm(options: UsePostFormOptions) {
       }
       callback(urls)
       await refreshGallery()
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.add({
         title: '图片上传失败',
         description: getUploadErrorMessage(error),
@@ -732,7 +743,7 @@ export async function usePostForm(options: UsePostFormOptions) {
     galleryPickerOpen.value = false
   }
 
-  function getUploadErrorMessage(error: any) {
+  function getUploadErrorMessage(error: unknown) {
     return getApiErrorMessage(error, {
       fallback: '图片处理失败，请稍后重试。'
     })

@@ -36,7 +36,7 @@
           <div v-else-if="!posts.length" class="site-search-state" role="status"><SearchIcon :size="28" aria-hidden="true" /><strong>{{ hasFilters ? '没有找到匹配的文章' : '还没有文章' }}</strong><p v-if="hasFilters">试试更简短的关键词，或调整标签筛选。</p><button v-if="hasFilters" type="button" @click="resetSearch">浏览最近文章</button></div>
           <div v-else class="site-search-results" :class="{ 'is-recent': !hasFilters }">
             <NuxtLink v-for="post in posts" :key="post.id" :to="postPath(post.slug)" class="site-search-result" data-search-result @click="closeSearch">
-              <span class="site-search-cover"><img v-if="post.cover && !failedCovers.includes(post.id)" :src="post.cover" alt="" loading="lazy" @error="failedCovers.push(post.id)"><FileTextIcon v-else :size="24" aria-hidden="true" /></span>
+              <span class="site-search-cover"><img v-if="post.cover && !failedCovers.includes(post.id)" :src="post.cover" :srcset="coverSrcset(post.cover)" sizes="84px" alt="" loading="lazy" @error="failedCovers.push(post.id)"><FileTextIcon v-else :size="24" aria-hidden="true" /></span>
               <span class="site-search-copy">
                 <span class="site-search-meta"><span v-if="post.category">{{ post.category.name }}</span><time v-if="post.publishedAt" :datetime="new Date(post.publishedAt).toISOString()">{{ formatDate(post.publishedAt) }}</time></span>
                 <strong><template v-for="(part, index) in searchTextParts(post.title, query)" :key="index"><mark v-if="part.match">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></strong>
@@ -58,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+import { coverSrcset } from '~/utils/responsive-image'
 import { ArrowUpRight as ArrowUpRightIcon, CircleAlert as CircleAlertIcon, FileText as FileTextIcon, LoaderCircle as LoaderCircleIcon, Search as SearchIcon, X as XIcon } from '@lucide/vue'
 import type { ApiResult, PostSummary, PublicPostListPayload, TaxonomyItem } from '~~/types/api'
 import { searchTextParts } from '~/utils/search-highlight'
@@ -255,6 +256,6 @@ onBeforeUnmount(() => {
 })
 
 function formatDate(value: string | Date) {
-  return new Date(value).toLocaleDateString('zh-CN')
+  return new Date(value).toLocaleDateString('zh-CN', { timeZone: postTimeZone })
 }
 </script>

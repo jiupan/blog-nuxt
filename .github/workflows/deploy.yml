@@ -10,7 +10,20 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: blog_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d blog_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/blog_ci
     permissions:
       contents: read
     steps:
@@ -21,17 +34,33 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run prisma:generate
-      - run: npm run lint
+      - run: npm run lint -- --max-warnings=0
       - run: npm run typecheck
       - run: npm test
+      - run: npx prisma migrate deploy
+      - run: npm run db:seed
+        env:
+          ADMIN_PASSWORD: disposable-ci-only
+      - run: npx prisma migrate deploy
+      - run: npm run build
+      - run: node scripts/check-public-pages.mjs --browser
+        env:
+          CI_FIXTURE_PASSWORD: disposable-ci-only
+      - name: Restore a disposable backup and smoke-test the production image
+        run: bash scripts/check-restore.sh
+        env:
+          CI_POSTGRES_ID: ${{ job.services.postgres.id }}
 
   deploy:
     needs: quality
+    concurrency:
+      group: blog-production
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     env:
-      IMAGE: ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/blog-nuxt:latest
+      IMAGE: ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/blog-nuxt
 
     steps:
       - name: Checkout
@@ -53,7 +82,9 @@ jobs:
         with:
           context: .
           push: true
-          tags: ${{ env.IMAGE }}
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
           provenance: false
           sbom: false
 
@@ -74,8 +105,8 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT || 22 }}
-          command_timeout: 20m
+          command_timeout: 35m
           script: |
             cd /opt/blog-nuxt
             chmod +x deploy.sh
-            ./deploy.sh
+            ./deploy.sh "${{ github.sha }}"

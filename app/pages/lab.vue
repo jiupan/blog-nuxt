@@ -1,11 +1,11 @@
 <template>
   <div class="lab-page" :class="{ 'has-modal-open': selectedFeature }" data-scroll-title="AI 实验室">
-    <div class="lab-grid-bg" aria-hidden="true"></div>
+    <div class="lab-grid-bg" aria-hidden="true" />
 
-    <main class="lab-shell">
+    <div class="lab-shell">
       <LabHero :user="sessionData?.data.user" :quota="labQuota" data-page-enter="0" />
       <FeatureGrid :features="features" data-page-enter="1" @open-feature="openFeature" />
-    </main>
+    </div>
 
     <Teleport to="body">
       <Transition name="lab-modal">
@@ -45,8 +45,6 @@
               <ArticleSummaryPanel
                 v-else-if="selectedFeature.id === 'article-summary'"
                 v-model:select-open="summarySelectOpen"
-                v-model:select-ref="summarySelectRef"
-                :posts="summaryPosts"
                 :selected-post="selectedSummaryPost"
                 :selected-id="summaryPostId"
                 :loading="summaryLoading"
@@ -66,8 +64,6 @@
               <WritingAssistantPanel
                 v-else-if="selectedFeature.id === 'writing-assistant'"
                 v-model:select-open="summarySelectOpen"
-                v-model:select-ref="summarySelectRef"
-                :posts="summaryPosts"
                 :selected-post="selectedSummaryPost"
                 :selected-id="summaryPostId"
                 :loading="writingLoading"
@@ -80,8 +76,6 @@
               <RelatedPostsPanel
                 v-else-if="selectedFeature.id === 'article-recommend'"
                 v-model:select-open="summarySelectOpen"
-                v-model:select-ref="summarySelectRef"
-                :posts="summaryPosts"
                 :selected-post="selectedSummaryPost"
                 :selected-id="summaryPostId"
                 :loading="recommendLoading"
@@ -95,8 +89,6 @@
               <SeoCheckerPanel
                 v-else-if="selectedFeature.id === 'seo-checker'"
                 v-model:select-open="summarySelectOpen"
-                v-model:select-ref="summarySelectRef"
-                :posts="summaryPosts"
                 :selected-post="selectedSummaryPost"
                 :selected-id="summaryPostId"
                 :loading="seoCheckLoading"
@@ -118,8 +110,6 @@
               <LinkCheckerPanel
                 v-else-if="selectedFeature.id === 'dead-link-checker'"
                 v-model:select-open="summarySelectOpen"
-                v-model:select-ref="summarySelectRef"
-                :posts="summaryPosts"
                 :selected-post="selectedSummaryPost"
                 :selected-id="summaryPostId"
                 :loading="linkCheckLoading"
@@ -157,7 +147,7 @@
 
                 <div v-else class="console-ready">
                   <div class="console-status">
-                    <i></i>
+                    <i />
                     <span>System Ready / 运行就绪</span>
                   </div>
                   <div class="console-lines">
@@ -168,7 +158,7 @@
                       Waiting for input to execute [{{ selectedFeature.title }}] protocol.
                     </strong>
                   </div>
-                  <span class="scan-line" aria-hidden="true"></span>
+                  <span class="scan-line" aria-hidden="true" />
                 </div>
               </div>
             </div>
@@ -252,11 +242,9 @@ const {
   semanticError,
   semanticResults,
   summarySelectOpen,
-  summarySelectRef,
   sessionData,
   labQuota,
   loginForFeature,
-  summaryPosts,
   isAdmin,
   selectedSummaryPost,
   seoCheckProblems,
@@ -275,7 +263,7 @@ const {
   copyMonthlyMarkdown
 } = useLab()
 
-useSeoMeta({
+usePageSeo({
   title: 'AI 实验室',
   description: '博客 AI 实验功能集合'
 })

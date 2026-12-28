@@ -46,6 +46,8 @@
             <img
               v-if="post.cover"
               :src="post.cover"
+              :srcset="coverSrcset(post.cover)"
+              sizes="84px"
               :alt="post.title"
               loading="lazy"
               decoding="async"
@@ -101,6 +103,7 @@
 </template>
 
 <script setup lang="ts">
+import { coverSrcset } from '~/utils/responsive-image'
 import {
   BookOpen as BookOpenIcon,
   Camera as CameraIcon,
@@ -238,7 +241,7 @@ function extensionStyle(key: SidebarModuleKey) {
 }
 
 function formatPostDate(value: string | Date) {
-  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(value))
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: postTimeZone, year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(value))
 }
 
 function itemCount(item: SidebarTaxonomy) {

@@ -30,7 +30,12 @@ export async function refreshKnowledgeDocumentState(postId: number) {
     })
   }
   if (sourceHash !== document.sourceHash || status !== document.status) {
-    return prisma.knowledgeDocument.update({ where: { postId }, data: { sourceHash, status } })
+    const [updated] = await prisma.knowledgeDocument.updateManyAndReturn({
+      where: { postId, enabled: true, updatedAt: document.updatedAt },
+      data: { sourceHash, status }
+    })
+    // A concurrent disable or sync takes precedence over the stale snapshot.
+    return updated ?? prisma.knowledgeDocument.findUnique({ where: { postId } })
   }
   return document
 }

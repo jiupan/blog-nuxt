@@ -3,7 +3,7 @@
     <div class="tools-dot-grid" aria-hidden="true" />
     <div class="tools-scanline" aria-hidden="true" />
 
-    <main class="tools-shell">
+    <div class="tools-shell">
       <header class="tools-hero" data-page-enter="0">
         <div class="tools-kicker">
           <span class="tools-kicker-mark">T</span>
@@ -83,7 +83,7 @@
           <button type="button" @click="resetFilters">清除筛选</button>
         </div>
       </section>
-    </main>
+    </div>
 
     <Teleport to="body">
       <Transition name="tool-modal">
@@ -295,7 +295,7 @@ onBeforeUnmount(() => {
   document.body.style.overflow = previousBodyOverflow
 })
 
-useSeoMeta({
+usePageSeo({
   title: '工具箱',
   description: '博客常用功能与内容入口集合。'
 })

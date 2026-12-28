@@ -58,7 +58,6 @@ export function useLab() {
   const semanticError = ref('')
   const semanticResults = ref<SemanticSearchResult[]>([])
   const summarySelectOpen = ref(false)
-  const summarySelectRef = ref<HTMLElement | null>(null)
   let modalTimer: ReturnType<typeof setTimeout> | undefined
 
   const { data: sessionData, status: sessionStatus, refresh: refreshSession } = useSiteAccount()
@@ -74,15 +73,8 @@ export function useLab() {
     else clearQuota()
   }, { immediate: true })
   const labQuota = computed(() => quotaData.value?.data.lab)
-  const { data: summaryPostData } = useFetch<{ data: { items: SummaryPost[] } }>('/api/posts', {
-    query: { page: 1, pageSize: 50 }
-  })
-
-  const summaryPosts = computed(() => summaryPostData.value?.data.items || [])
+  const selectedSummaryPost = ref<SummaryPost | null>(null)
   const isAdmin = computed(() => sessionData.value?.data.user?.role === 'ADMIN')
-  const selectedSummaryPost = computed(() => {
-    return summaryPosts.value.find((post) => String(post.id) === summaryPostId.value)
-  })
   const seoCheckProblems = computed(() => seoCheckResult.value?.issues.filter((issue) => issue.type !== 'success') || [])
   const askQuestionLength = computed(() => askQuestion.value.trim().length)
   const primaryActionLabel = computed(() => {
@@ -208,6 +200,7 @@ export function useLab() {
   }
 
   function selectSummaryPost(post: SummaryPost) {
+    selectedSummaryPost.value = post
     summaryPostId.value = String(post.id)
     summaryResult.value = null
     summaryError.value = ''
@@ -248,7 +241,13 @@ export function useLab() {
           openFeature(feature)
           if (typeof draft.question === 'string') askQuestion.value = draft.question.slice(0, 300)
           if (typeof draft.semantic === 'string') semanticQuery.value = draft.semantic.slice(0, 300)
-          if (typeof draft.postId === 'string' && /^\d+$/.test(draft.postId)) summaryPostId.value = draft.postId
+          if (typeof draft.postId === 'string' && /^\d+$/.test(draft.postId)) {
+            const id = draft.postId
+            void $fetch<{ data: { items: SummaryPost[] } }>('/api/post-options', { query: { id } })
+              .then(({ data }) => {
+                if (!summaryPostId.value && data.items[0]) selectSummaryPost(data.items[0])
+              }).catch(() => toast.add({ title: '请重新选择文章', color: 'warning' }))
+          }
           if (typeof draft.month === 'string' && /^\d{4}-\d{2}$/.test(draft.month)) monthlyReviewMonth.value = draft.month
         }
       }
@@ -302,7 +301,7 @@ export function useLab() {
         body: { question }
       })
       askResult.value = response.data
-    } catch (error: any) {
+    } catch (error: unknown) {
       askError.value = getLabApiErrorMessage(error, '问答生成失败，请检查 AI 配置和索引状态', '请先登录后再使用问问博客')
     } finally {
       askLoading.value = false
@@ -325,7 +324,7 @@ export function useLab() {
       if (!semanticResults.value.length) {
         semanticError.value = '没有找到相关内容，请先确认已在后台重建 AI 索引。'
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       semanticError.value = getLabApiErrorMessage(error, '语义搜索失败，请检查 Embedding 配置和索引状态')
     } finally {
       semanticLoading.value = false
@@ -345,7 +344,7 @@ export function useLab() {
         body: { postId: Number(summaryPostId.value) }
       })
       summaryResult.value = response.data.result
-    } catch (error: any) {
+    } catch (error: unknown) {
       summaryError.value = getLabApiErrorMessage(error, '摘要生成失败，请稍后重试', '请先登录后再使用 AI 摘要功能')
     } finally {
       summaryLoading.value = false
@@ -365,7 +364,7 @@ export function useLab() {
         body: { postId: Number(summaryPostId.value) }
       })
       recommendResult.value = response.data.items
-    } catch (error: any) {
+    } catch (error: unknown) {
       recommendError.value = getLabApiErrorMessage(error, '关联推荐生成失败，请稍后重试', '请先登录后再使用 AI 推荐功能')
     } finally {
       recommendLoading.value = false
@@ -385,7 +384,7 @@ export function useLab() {
         body: { postId: Number(summaryPostId.value) }
       })
       writingResult.value = response.data
-    } catch (error: any) {
+    } catch (error: unknown) {
       writingError.value = getLabApiErrorMessage(error, '写作分析失败，请稍后重试', '请先登录后再使用 AI 写作助手')
     } finally {
       writingLoading.value = false
@@ -405,7 +404,7 @@ export function useLab() {
         body: { postId: Number(summaryPostId.value) }
       })
       seoCheckResult.value = response.data
-    } catch (error: any) {
+    } catch (error: unknown) {
       seoCheckError.value = getLabApiErrorMessage(error, 'SEO 检查失败，请稍后重试', '请先登录后再使用 AI SEO 检查')
     } finally {
       seoCheckLoading.value = false
@@ -414,21 +413,7 @@ export function useLab() {
 
   onBeforeUnmount(() => {
     clearTimeout(modalTimer)
-    document.removeEventListener('pointerdown', handleSummaryOutsideClick)
   })
-
-  onMounted(() => {
-    document.addEventListener('pointerdown', handleSummaryOutsideClick)
-  })
-
-  function handleSummaryOutsideClick(event: PointerEvent) {
-    if (!summarySelectOpen.value) return
-
-    const target = event.target
-    if (target instanceof Node && summarySelectRef.value?.contains(target)) return
-
-    summarySelectOpen.value = false
-  }
 
   async function checkExternalLinks() {
     if (!summaryPostId.value || linkCheckLoading.value) return
@@ -443,7 +428,7 @@ export function useLab() {
         body: { postId: Number(summaryPostId.value) }
       })
       linkCheckResult.value = response.data
-    } catch (error: any) {
+    } catch (error: unknown) {
       linkCheckError.value = getLabApiErrorMessage(error, '外链检查失败，请稍后重试', '请先登录后再使用外链检查助手')
     } finally {
       linkCheckLoading.value = false
@@ -460,7 +445,7 @@ export function useLab() {
     try {
       const response = await $fetch<{ data: DraftOrganizerResult }>('/api/admin/ai/draft-organizer')
       draftOrganizerResult.value = response.data
-    } catch (error: any) {
+    } catch (error: unknown) {
       draftOrganizerError.value = getLabApiErrorMessage(error, '草稿整理失败，请稍后重试', '请先登录后台账号后再使用草稿整理助手')
     } finally {
       draftOrganizerLoading.value = false
@@ -477,7 +462,7 @@ export function useLab() {
     try {
       const response = await $fetch<{ data: SiteInsightsResult }>('/api/admin/ai/site-insights')
       siteInsightsResult.value = response.data
-    } catch (error: any) {
+    } catch (error: unknown) {
       siteInsightsError.value = getLabApiErrorMessage(error, '站点洞察生成失败，请稍后重试', '请先登录后台账号后再使用站点洞察')
     } finally {
       siteInsightsLoading.value = false
@@ -498,7 +483,7 @@ export function useLab() {
         query: { month: monthlyReviewMonth.value }
       })
       monthlyReviewResult.value = response.data
-    } catch (error: any) {
+    } catch (error: unknown) {
       monthlyReviewError.value = getLabApiErrorMessage(error, '月度内容回顾生成失败，请稍后重试', '请先登录后台账号后再使用月度内容回顾')
     } finally {
       monthlyReviewLoading.value = false
@@ -623,11 +608,9 @@ export function useLab() {
     semanticError,
     semanticResults,
     summarySelectOpen,
-    summarySelectRef,
     sessionData,
     labQuota,
     loginForFeature,
-    summaryPosts,
     isAdmin,
     selectedSummaryPost,
     seoCheckProblems,

@@ -106,6 +106,7 @@
             type="button"
             class="mobile-menu-button"
             aria-label="打开侧边菜单"
+            aria-haspopup="dialog"
             :aria-expanded="mobilePanelOpen"
             @click="$emit('openMobilePanel')"
           >

@@ -441,12 +441,6 @@ const selectedMenuId = ref<number | null>(null)
 const expandedItemId = ref<number | null>(null)
 const openGroupIds = ref(new Set<number>())
 
-const itemForm = reactive({
-  type: 'CUSTOM' as MenuItemType,
-  title: '',
-  url: ''
-})
-
 const locationOptions: Array<{ label: string; value: MenuLocation }> = [
   { label: '主导航菜单', value: 'PRIMARY' },
   { label: '底部链接菜单', value: 'FOOTER' },
@@ -468,32 +462,6 @@ const pageOptions = [
   { label: '网站导航', url: '/link', slug: 'link' },
   { label: '文章归档', url: '/archive', slug: 'archive' },
   { label: '后台', url: '/admin', slug: 'admin' }
-]
-
-const quickAddOptions: Array<{
-  label: string
-  type: MenuItemType
-  icon: string
-  title: string
-  url: string
-}> = [
-  { label: '自定义链接', type: 'CUSTOM', icon: 'i-lucide-link', title: '', url: '' },
-  { label: '首页', type: 'HOME', icon: 'i-lucide-house', title: '首页', url: '/' },
-  {
-    label: '分类',
-    type: 'CATEGORY',
-    icon: 'i-lucide-folder',
-    title: '文章分类',
-    url: '/categories'
-  },
-  { label: '页面', type: 'PAGE', icon: 'i-lucide-file-text', title: '关于我', url: '/about' },
-  {
-    label: '外链',
-    type: 'CUSTOM',
-    icon: 'i-lucide-globe',
-    title: 'GitHub',
-    url: 'https://github.com/yourname'
-  }
 ]
 
 const iconPresets: Array<{ label: string; name: string }> = [
@@ -783,48 +751,6 @@ function addChildMenuItem(parent: MenuItem) {
   selectedMenu.value.items.push(item)
   openGroupIds.value.add(parent.id)
   expandedItemId.value = item.id
-}
-
-function pickAddType(type: MenuItemType) {
-  const preset =
-    quickAddOptions.find(
-      (option) => option.type === type && (type !== 'CUSTOM' || option.title || option.url)
-    ) || quickAddOptions.find((option) => option.type === type)
-  itemForm.type = type
-  if (preset) {
-    itemForm.title = preset.title
-    itemForm.url = preset.url
-  }
-}
-
-function addMenuItem() {
-  if (!selectedMenu.value) return
-  const title = itemForm.title.trim()
-  const url = itemForm.url.trim()
-  if (!title || !url) {
-    toast.add({ title: '请填写菜单项名称和链接', color: 'warning' })
-    return
-  }
-
-  const item: MenuItem = {
-    id: createTempId(),
-    parentId: null,
-    title,
-    url,
-    type: itemForm.type,
-    targetId: null,
-    targetSlug: '',
-    targetBlank: url.startsWith('http'),
-    badge: '',
-    icon: '',
-    sort: nextSort(null),
-    isVisible: true
-  }
-  selectedMenu.value.items.push(item)
-  expandedItemId.value = item.id
-  itemForm.type = 'CUSTOM'
-  itemForm.title = ''
-  itemForm.url = ''
 }
 
 function reorderRoots(nodes: TreeNode[]) {

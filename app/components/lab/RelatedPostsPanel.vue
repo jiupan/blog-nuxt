@@ -2,8 +2,6 @@
   <div class="summary-tool">
     <PostSelectField
       v-model:open="selectOpen"
-      v-model:select-ref="selectRef"
-      :posts="posts"
       :selected-post="selectedPost"
       :selected-id="selectedId"
       :disabled="loading"
@@ -36,6 +34,7 @@
 </template>
 
 <script setup lang="ts">
+import PostSelectField from './PostSelectField.vue'
 import {
   ChevronRight as ChevronRightIcon,
   Loader2 as Loader2Icon,
@@ -44,7 +43,6 @@ import {
 import type { RecommendResultItem, SummaryPost } from './lab.types'
 
 defineProps<{
-  posts: SummaryPost[]
   selectedPost?: SummaryPost | null
   selectedId: string
   loading: boolean
@@ -59,5 +57,4 @@ defineEmits<{
 }>()
 
 const selectOpen = defineModel<boolean>('selectOpen', { required: true })
-const selectRef = defineModel<HTMLElement | null>('selectRef', { required: true })
 </script>

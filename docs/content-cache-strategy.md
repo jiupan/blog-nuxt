@@ -26,7 +26,8 @@
 | 分组 | 接口 | Cache-Control | 说明 |
 | --- | --- | --- | --- |
 | 公开文章列表 | `/api/posts`、`/api/search` | `public, max-age=30, s-maxage=60, stale-while-revalidate=300` | 列表受分页、分类、搜索影响，短缓存即可 |
-| 公开文章详情 | `/api/posts/:slug` | `public, max-age=60, s-maxage=120, stale-while-revalidate=600` | 文章内容更新频率低于列表，但仍保持分钟级刷新 |
+| 公开文章详情 | `/api/posts/:slug` | `no-store` | 仅在服务端按正文内容缓存已清洗的 Markdown，权限、阅读量和跳转均实时查询 |
+| 阅读上报 | `POST /api/posts/:slug/view` | `private, no-store` | 详情 GET 不计数，去重规则见 [第三阶段说明](phase-3.md) |
 | 导航和配置 | `/api/categories`、`/api/tags`、`/api/menus/**`、`/api/settings` | `public, max-age=120, s-maxage=300, stale-while-revalidate=600` | 变更不频繁，允许稍长缓存 |
 | 媒体索引 | `/api/gallery/memes` | `public, max-age=60, s-maxage=300, stale-while-revalidate=600` | 只缓存索引，不缓存上传文件本身 |
 | 后台/认证/AI | `/api/admin/**`、`/api/auth/**`、`/api/ai/**` | 不设置公共缓存 | 包含权限、用户态、配额或后台数据 |
@@ -41,7 +42,7 @@
 ## 新增公开接口检查清单
 
 - 是否包含用户态、权限态或 AI 配额：如果包含，不允许公共缓存。
-- 是否读取公开文章：必须复用公开文章查询 service，并根据实时性选择 `public-content` 或 `public-content-detail`。
+- 是否读取公开文章：必须复用公开文章查询 service，并仅对公开列表使用 `public-content`。
 - 是否是导航、配置或 taxonomy：优先使用 `public-navigation`。
 - 是否是媒体索引：优先使用 `public-media-index`。
 - 是否需要后台更新后立即生效：先保持 no-store 或短缓存，再评估主动失效机制。

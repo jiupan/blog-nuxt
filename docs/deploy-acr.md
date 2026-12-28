@@ -86,7 +86,7 @@ docs/deploy-acr.md
 
 ## 依赖锁文件检查
 
-当前 Docker 构建使用 Node 22.17.0 / npm 10.9.2。修改依赖后，除本地测试外，提交前还应使用构建版本的 npm 检查锁文件：
+当前 Docker 构建使用 Node 22 Bookworm（最低 22.22.3）。修改依赖后，还应使用 npm 10.9.2 检查锁文件兼容性。
 
 ```bash
 npx --yes npm@10.9.2 ci --dry-run --ignore-scripts --no-audit --no-fund
@@ -275,6 +275,10 @@ Actions -> 失败的 run -> Re-run failed jobs
 
 ## Actions 步骤说明
 
+质量检查会在单独的 pgvector 测试库中执行空库迁移、写入演示数据、重复迁移，再构建应用并检查正常页面、旧地址跳转、404 和数据库不可用时的 503。另一套隔离测试库会从原有 33 份迁移升级，比较存量数据，并独立演练备份恢复和镜像启动。演示数据只用于测试库。生产部署串行执行，同时发布 `latest` 和提交 SHA 标签。Actions 将完整 SHA 传给 `deploy.sh`，脚本保留 `APP_IMAGE` 仓库地址并临时替换标签，不改写服务器 `.env`。手动无参数运行仍使用原配置。
+
+Compose 把 `SITE_NAME` 和四项 `KNOWLEDGE_WORKER_*` 映射到 Nuxt 运行时配置。显式设置的 `NUXT_PUBLIC_SITE_NAME` 和 `NUXT_KNOWLEDGE_WORKER_*` 优先。修改后要重新创建应用容器。
+
 `Checkout`：
 
 ```text
@@ -324,13 +328,14 @@ SSH 到服务器，执行 /opt/blog-nuxt/deploy.sh。
 4. 检查必要变量是否为空
 5. 阻止 DATABASE_URL 指向 localhost 或 127.0.0.1
 6. docker compose pull app
-7. 为当前可用的上一版应用镜像保留本地 rollback 标签
-8. docker compose up -d postgres
-9. pg_isready 检查数据库
-10. 使用临时 app 容器执行 prisma migrate deploy
-11. docker compose up -d --no-deps --wait --wait-timeout 120 app
-12. 健康检查通过后，清理带博客项目标签的悬空镜像
-13. docker compose ps
+7. docker compose up -d --no-recreate postgres
+8. pg_isready 最多检查 30 次，仍未就绪则停止部署
+9. 新镜像检查迁移记录，存在待执行迁移时先备份并校验
+10. 为当前可用的上一版应用镜像保留本地 rollback 标签
+11. 使用临时 app 容器执行 prisma migrate deploy
+12. docker compose up -d --no-deps --wait --wait-timeout 120 app
+13. 健康检查通过后，清理博客旧提交标签和悬空镜像
+14. docker compose ps
 ```
 
 生产环境迁移只用：
@@ -512,28 +517,27 @@ mkdir -p /opt/blog-nuxt
 
 每次切换版本前，为当前运行正常的应用镜像保留同仓库的 `:rollback` 本地标签。重复部署同一镜像、或者当前容器已经不健康时，不覆盖已有回滚标签。
 
-清理使用：
+新应用健康后，脚本只在配置的仓库中筛选带 `cn.ittx.blog.project=blog-nuxt` 标签、版本号为 40 位提交 SHA 的本地镜像。保留按镜像创建时间排列的最新 5 个提交标签，并保护当前版、上一版、回滚版及运行中或已停止容器引用的镜像。只按标签移除，不强制删除。另执行以下命令清理带项目标签的悬空镜像。
 
 ```bash
 docker image prune -f --filter 'label=cn.ittx.blog.project=blog-nuxt'
 ```
 
-该标签由 Dockerfile 写入新构建的博客镜像。清理仅针对这些镜像中的悬空镜像，不清理其他项目、容器、数据卷或带 `rollback` 标签的上一版。清理失败仅输出警告，不改变已通过健康检查的部署结果。
-
-首次启用时，历史上没有该项目标签的旧镜像不会自动清理，需要另行核对；此后新版本的旧镜像会纳入定向清理。
+清理失败仅输出警告。没有项目标签的历史版本、手工标签、容器和数据卷均保留。ACR 远端的提交标签仍会积累。可在仓库侧单独管理保留策略，先确认受保护的版本，再处理过期提交，不要清除 `latest`、在用版本和计划回退的版本。
 
 ### 使用上一版镜像
 
-以当前仓库地址为例，在 `/opt/blog-nuxt` 下手动切换应用：
+先暂停知识文件上传、权限修改和后台同步。确认服务器保留了目标镜像，且数据库结构与该版本兼容。在部署目录执行下列命令。
 
 ```bash
-APP_IMAGE=crpi-sf5kyimeo2wu1tfv.cn-shanghai.personal.cr.aliyuncs.com/jiupan/blog-nuxt:rollback \
-  docker compose -f docker-compose.server.yml up -d --no-deps --wait --wait-timeout 120 app
+./deploy.sh --rollback
 ```
+
+该命令只用本地回滚镜像。若镜像缺少文件权限标记，脚本通过目标镜像中的 Prisma 只读查询应用实际连接的数据库。有受限知识文件或查询失败时会中止切换，保留现有服务。此时应使用支持文件权限的修复镜像。不能把私有文件改成公开来绕过检查。
 
 健康探针仅在 `/api/health` 返回 `404` 时改为验证 `/api/settings` 的业务响应，兼容尚未提供健康接口的旧版本；新接口返回 `503` 时不会降级放行。
 
-以上命令只切换应用镜像，不回退数据库迁移。回滚前需确认旧应用兼容当前数据库结构。不要直接用 `deploy.sh` 执行回滚，因为它会按 `.env` 拉取部署目标并运行迁移。
+以上命令只切换应用镜像，不回退数据库迁移。回滚前需确认旧应用兼容当前数据库结构。不要省略 `--rollback`，无参数运行会按 `.env` 拉取部署目标并运行迁移。
 
 ### 日常运维
 
@@ -575,17 +579,57 @@ cd /opt/blog-nuxt
 ./deploy.sh
 ```
 
-手动执行迁移：
+手动发布也请运行 `./deploy.sh`。直接调用 `prisma migrate deploy` 会绕过自动备份。
+
+### 自动备份与存储管理
+
+推送到 main 后沿用原有 Actions、ACR 和 SSH 发布流程。备份脚本随镜像发布，服务器无需安装数据库客户端、设置定时任务或修改已有的 `.env`。支持 `flock` 的主机会阻止两个部署脚本同时执行。
+
+- **触发条件**　按新镜像的迁移目录和应用实际连接库的 Prisma 记录判断。无待执行迁移时跳过导出，首次建库也会先备份。读取历史失败或发现未解决的失败迁移时停止。应用回滚不执行备份或迁移。
+- **目录和权限**　仅临时备份容器挂载 `/opt/blog-nuxt/.deploy-backups/`，目录权限 700，文件权限 600。归档包含完整数据库中的敏感数据，压缩文件未加密。不要把部署目录映射到公网。上传原图、知识文件和配置仍需单独备份。
+- **磁盘检查**　备份前要求可用空间至少为数据库当前大小加 `BACKUP_MIN_FREE_MB`，默认额外预留 512 MiB。检查按备份目录所在文件系统计算。导出后再次检查余量。估算不包含新镜像、迁移产生的临时文件或其他进程写入。出现空间不足时先扩容或转存核对过的历史文件，再重试。
+- **校验和保留**　PostgreSQL 16 客户端用 `pg_dump -Fc -Z6` 导出到临时文件，完整读取归档，计算 SHA-256，再原子改名。默认按主机、端口和库名保留最新 5 份，可在服务器 `.env` 中用 `BACKUP_KEEP` 调整到 1–100。新备份成功后才轮换同库的自动归档，并清理超过 24 小时的同类临时文件。手工备份请使用其他目录。备份检查限时 12 分钟，失败时不会执行迁移、替换应用或更新回滚标签。
+- **恢复范围**　备份反映导出时的数据库快照，之后的写入需另行核对。只在隔离空库中演练恢复，禁止直接覆盖在线库。CI 使用临时数据库和构建出的镜像检查跳过、轮换、低磁盘保护、恢复和升级前后的数据。迁移间隔可能很长，同机备份也无法应对整机故障，仍需定期做下节的异地完整备份。
+- **日志与缓存**　应用和数据库容器各轮转 3 个 10 MiB 的 Docker 日志文件。已有数据库容器保持运行，到维护窗口正常重建后才使用新限制。预览缓存每天检查一次，优先清理 30 天未使用的预览和 24 小时以上的临时文件，超过 512 MiB 时从最久未使用的预览开始清理。最近一小时使用的预览暂时保留。原图、知识文件、向量和 AI 业务记录不参与清理。
+
+在服务器部署目录查看容量及校验自动归档。文件名末尾的摘要用于发现传输和存储损坏。恢复时按目标库和时间选定文件，避免误选其他库。
 
 ```bash
-docker compose -f docker-compose.server.yml run --rm --no-deps app prisma migrate deploy
+df -h .
+du -sh .deploy-backups
+docker system df
+for file in .deploy-backups/blog-*.dump; do
+  [ -f "$file" ] || continue
+  digest=${file##*-}
+  printf '%s  %s\n' "${digest%.dump}" "$file" | sha256sum -c -
+done
 ```
 
-数据库备份：
+### 升级前备份与恢复演练
+
+在低流量时段暂停写入和后台同步，确认没有任务正在处理文件。用仅管理员可读的目录保存同一时间点的数据库、两个文件卷和配置。以下命令在部署目录运行，使用容器内配置的数据库名和用户名。备份目录应位于项目和数据卷之外。
 
 ```bash
-docker compose -f docker-compose.server.yml exec -T postgres pg_dump -U blog -d nuxt_blog > backup-$(date +%Y%m%d-%H%M%S).sql
+set -eu
+umask 077
+backup=$(mktemp -d "$HOME/blog-backup.XXXXXXXX")
+docker compose -f docker-compose.server.yml exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$backup/blog.dump"
+docker compose -f docker-compose.server.yml exec -T app tar -C /app/uploads -czf - . > "$backup/uploads.tar.gz"
+docker compose -f docker-compose.server.yml exec -T app tar -C /app/data/knowledge-files -czf - . > "$backup/knowledge-files.tar.gz"
+cp .env docker-compose.server.yml deploy.sh "$backup/"
+docker compose -f docker-compose.server.yml images > "$backup/images.txt"
+docker compose -f docker-compose.server.yml exec -T postgres pg_restore --list < "$backup/blog.dump" > "$backup/contents.txt"
+tar -tzf "$backup/uploads.tar.gz" > /dev/null
+tar -tzf "$backup/knowledge-files.tar.gz" > /dev/null
+printf '%s\n' "$backup"
 ```
+
+将备份加密后保存到独立位置。目录可读性检查不能代替恢复演练。
+
+1. 在隔离主机上用同版本 pgvector、新空库和两个空卷进行恢复。使用新的测试密码、本地域名和会话密钥，禁用外部模型、邮件和后台 worker，禁止直接加载生产 `.env`。
+2. 用 `pg_restore --exit-on-error --no-owner` 恢复到空库，把两个归档分别解压到对应的空卷。比对用户数、文章数、阅读量、评论数、文件记录数和抽样文件校验值。确认迁移历史完整后，在副本上执行 `prisma migrate deploy`，重复执行应无待处理项。已有库不运行 seed、reset 或 db push。
+3. 本次基线只为没有核心表的库建表。已有库会跳过建表。知识文件新增 `readerVisible` 字段，既有文件保留登录读者可检索的范围，新文件默认仅管理员可检索。迁移若遇到锁超时，先核对事务和迁移记录，避免反复重试或手动删除历史记录。
+4. 验证旧文章、登录、评论、图片、知识检索和权限后，再安排正式发布。旧版应用不识别 `readerVisible`。即使当前没有私有文件，切换到旧版前也应在反代层关闭读者的 AI 搜索及问答入口并验证限制有效。保留新增字段，待恢复支持该权限的应用后再开放入口。
 
 危险命令：
 

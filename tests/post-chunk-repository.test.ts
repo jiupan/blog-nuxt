@@ -120,7 +120,9 @@ describe('post chunk repository search SQL', () => {
     expect(sql).toContain('JOIN "Post" p ON p."id" = c."postId"')
     expect(sql).toContain('c."status" = \'ACTIVE\'')
     expect(sql).toContain('p."status" = \'PUBLISHED\'')
-    expect(sql).toContain('p."publishedAt" <= CURRENT_TIMESTAMP')
+    expect(sql).toContain(`p."publishedAt" <= timezone('UTC', now())`)
+    expect(sql).toContain('LEFT JOIN "KnowledgeDocument" d ON d."postId" = p."id"')
+    expect(sql).toContain('d."enabled" IS NOT FALSE')
     expect(sql).toContain('c."embeddingModel" = $2')
     expect(sql).toContain('c."embeddingDim" = $3')
     expect(sql).toContain('c."categoryId" = $4')
@@ -144,7 +146,9 @@ describe('post chunk repository search SQL', () => {
     expect(sql).toContain('c."title" ILIKE $4')
     expect(sql).toContain('c."tagIds"::jsonb @> $5::jsonb')
     expect(sql).toContain('p."status" = \'PUBLISHED\'')
-    expect(sql).toContain('p."publishedAt" <= CURRENT_TIMESTAMP')
+    expect(sql).toContain(`p."publishedAt" <= timezone('UTC', now())`)
+    expect(sql).toContain('LEFT JOIN "KnowledgeDocument" d ON d."postId" = p."id"')
+    expect(sql).toContain('d."enabled" IS NOT FALSE')
     expect(params).toEqual([
       '100%_match\\test',
       'model-b',
@@ -162,6 +166,12 @@ describe('post chunk repository search SQL', () => {
     const keywordSql = prismaMock.$queryRawUnsafe.mock.calls[1]![0]
     expect(vectorSql).toContain('f."enabled" = true')
     expect(vectorSql).toContain('f."status" = \'SYNCED\'')
+    expect(vectorSql).toContain('f."readerVisible" OR $4::boolean')
+    expect(keywordSql).toContain('f."readerVisible" OR $5::boolean')
+    expect(prismaMock.$queryRawUnsafe.mock.calls[0]?.at(-1)).toBe(false)
+    expect(prismaMock.$queryRawUnsafe.mock.calls[1]?.at(-1)).toBe(false)
+    await vectorSearchKnowledgeFileChunks([0.25], 'model-a', 1536, true)
+    expect(prismaMock.$queryRawUnsafe.mock.calls[2]?.at(-1)).toBe(true)
     expect(keywordSql).toContain('websearch_to_tsquery(\'simple\', $1)')
   })
 })

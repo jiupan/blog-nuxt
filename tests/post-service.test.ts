@@ -32,6 +32,8 @@ vi.mock('../server/services/media/gallery.service', () => ({
 }))
 
 const {
+  applyPostAction,
+  postActionSchema,
   createPost,
   createPostSchema,
   deletePost,
@@ -116,7 +118,7 @@ describe('createPost', () => {
 
     const call = prismaMock.post.create.mock.calls[0]![0]
     expect(call.data.publishedAt).toBeInstanceOf(Date)
-    expect(setKnowledgeEnabledMock).toHaveBeenCalledWith(1, true)
+    expect(setKnowledgeEnabledMock).toHaveBeenCalledWith(1, true, true)
     expect(queueKnowledgePostSyncMock).toHaveBeenCalledWith(1)
   })
 
@@ -171,6 +173,33 @@ describe('updatePost', () => {
     setKnowledgeEnabledMock.mockResolvedValue({ status: 'PENDING' })
     queueKnowledgePostSyncMock.mockResolvedValue({ alreadyRunning: false })
     getRandomCoverUrlMock.mockResolvedValue(null)
+  })
+
+  it('pins by version without replacing the post or requesting an index rebuild', async () => {
+    const updatedAt = new Date()
+    const action = { expectedUpdatedAt: updatedAt.toISOString(), isPinned: true }
+    expect(postActionSchema.safeParse({ ...action, content: 'old' }).success).toBe(false)
+    prismaMock.post.findUnique.mockResolvedValue({ publishedAt: updatedAt })
+    prismaMock.post.update.mockResolvedValue({ id: 1, updatedAt })
+    await applyPostAction(1, action)
+    expect(prismaMock.post.update.mock.calls[0]![0]).toEqual({
+      where: { id: 1, updatedAt },
+      data: { isPinned: true, pinnedAt: expect.any(Date) },
+      select: { id: true, updatedAt: true }
+    })
+    expect(queueKnowledgePostSyncMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects stale editor saves and stale status changes', async () => {
+    const expectedUpdatedAt = new Date().toISOString()
+    prismaMock.post.findUnique.mockResolvedValue({ publishedAt: null })
+    prismaMock.post.update.mockRejectedValue(createPrismaError('P2025'))
+    await expect(applyPostAction(1, { expectedUpdatedAt, status: 'DRAFT' })).rejects.toMatchObject({ statusCode: 409 })
+    await expect(updatePost(1, updatePostSchema.parse({
+      expectedUpdatedAt, title: 'old', content: 'old', slug: 'sample', status: 'DRAFT'
+    }))).rejects.toMatchObject({ statusCode: 409 })
+    expect(prismaMock.post.update.mock.calls[1]![0].where).toEqual({ id: 1, updatedAt: new Date(expectedUpdatedAt) })
+    expect(queueKnowledgePostSyncMock).not.toHaveBeenCalled()
   })
 
   it('publishes a draft with a new publishedAt and replaces tags', async () => {

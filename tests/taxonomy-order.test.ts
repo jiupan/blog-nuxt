@@ -10,7 +10,7 @@ const { db, tx } = vi.hoisted(() => {
     count: vi.fn()
   })
   return {
-    db: { $transaction: vi.fn(), category: model(), tag: model() },
+    db: { $transaction: vi.fn(), knowledgeDocument: { updateMany: vi.fn() }, category: model(), tag: model() },
     tx: { category: model(), tag: model() }
   }
 })
@@ -143,6 +143,10 @@ describe('taxonomy display order', () => {
 
   it('does not reset sort position when editing names and icons', async () => {
     await updateCategory(2, { name: 'Renamed', slug: 'renamed', icon: '' })
+    expect(db.knowledgeDocument.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ enabled: true, post: { category: { id: 2, name: { not: 'Renamed' } } } }),
+      data: { status: 'STALE' }
+    })
     expect(db.category.update).toHaveBeenCalledWith({
       where: { id: 2 },
       data: { name: 'Renamed', slug: 'renamed', icon: null }

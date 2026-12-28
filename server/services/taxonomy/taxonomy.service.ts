@@ -82,19 +82,31 @@ export async function createCategory(input: CreateCategoryInput) {
   }
 }
 
+// Only name changes and deleted associations affect the embedding source.
+function markTaxonomyStale(post: Prisma.PostWhereInput) {
+  return prisma.knowledgeDocument.updateMany({
+    where: { enabled: true, indexedHash: { not: null }, status: { in: ['SYNCED', 'FAILED'] }, post },
+    data: { status: 'STALE' }
+  })
+}
+
 export async function updateCategory(id: number, input: UpdateCategoryInput) {
   const slug = resolveTaxonomySlug(input.slug)
 
   try {
-    return await prisma.category.update({
-      where: { id },
-      data: {
-        name: input.name,
-        slug,
-        icon: input.icon || null,
-        ...(input.isFeatured !== undefined ? { isFeatured: input.isFeatured } : {})
-      }
-    })
+    const [, updated] = await prisma.$transaction([
+      markTaxonomyStale({ category: { id, name: { not: input.name } } }),
+      prisma.category.update({
+        where: { id },
+        data: {
+          name: input.name,
+          slug,
+          icon: input.icon || null,
+          ...(input.isFeatured !== undefined ? { isFeatured: input.isFeatured } : {})
+        }
+      })
+    ])
+    return updated
   } catch (error) {
     handleTaxonomyWriteError(error, '分类')
   }
@@ -102,7 +114,10 @@ export async function updateCategory(id: number, input: UpdateCategoryInput) {
 
 export async function deleteCategory(id: number) {
   try {
-    await prisma.category.delete({ where: { id } })
+    await prisma.$transaction([
+      markTaxonomyStale({ categoryId: id }),
+      prisma.category.delete({ where: { id } })
+    ])
   } catch (error) {
     if (isPrismaError(error, 'P2003')) {
       throw badRequest('该分类下仍有文章，不能删除')
@@ -189,13 +204,17 @@ export async function updateTag(id: number, input: UpdateTagInput) {
   const slug = resolveTaxonomySlug(input.slug)
 
   try {
-    return await prisma.tag.update({
-      where: { id },
-      data: {
-        name: input.name,
-        slug
-      }
-    })
+    const [, updated] = await prisma.$transaction([
+      markTaxonomyStale({ tags: { some: { tagId: id, tag: { name: { not: input.name } } } } }),
+      prisma.tag.update({
+        where: { id },
+        data: {
+          name: input.name,
+          slug
+        }
+      })
+    ])
+    return updated
   } catch (error) {
     handleTaxonomyWriteError(error, '标签')
   }
@@ -203,7 +222,10 @@ export async function updateTag(id: number, input: UpdateTagInput) {
 
 export async function deleteTag(id: number) {
   try {
-    await prisma.tag.delete({ where: { id } })
+    await prisma.$transaction([
+      markTaxonomyStale({ tags: { some: { tagId: id } } }),
+      prisma.tag.delete({ where: { id } })
+    ])
   } catch (error) {
     if (isPrismaError(error, 'P2025')) {
       throw createTaxonomyNotFoundError('标签')

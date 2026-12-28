@@ -1,8 +1,6 @@
-import { prisma } from '~~/server/utils/prisma'
 import { chunkPost, hashPostKnowledgeSource, type ChunkInputPost } from './chunker.service'
 import { embedTexts, resolveEmbeddingConfig } from '~~/server/services/embeddings/embedding.service'
-import { buildPublishedPostWhere } from '~~/server/services/posts/post-query.service'
-import { deletePostChunksByPostId, getPostChunkIndexStats, replacePostChunks } from './post-chunk.repository'
+import { getPostChunkIndexStats } from './post-chunk.repository'
 
 export type RebuildIndexResult = {
   indexedPosts: number
@@ -11,50 +9,9 @@ export type RebuildIndexResult = {
   embeddingDim: number
 }
 
-export async function rebuildPublishedPostIndex(): Promise<RebuildIndexResult> {
-  const posts = await prisma.post.findMany({
-    where: buildPublishedPostWhere(),
-    include: {
-      category: true,
-      tags: { include: { tag: true } }
-    },
-    orderBy: [
-      { publishedAt: 'desc' },
-      { id: 'desc' }
-    ]
-  })
-  let chunks = 0
-  let embeddingModel = ''
-  let embeddingDim = 1536
-
-  for (const post of posts) {
-    const result = await indexPost(post)
-    chunks += result.chunks
-    embeddingModel = result.embeddingModel
-    embeddingDim = result.embeddingDim
-  }
-
-  return {
-    indexedPosts: posts.length,
-    chunks,
-    embeddingModel,
-    embeddingDim
-  }
-}
-
-export async function indexPost(post: ChunkInputPost): Promise<RebuildIndexResult> {
+export async function preparePostIndex(post: ChunkInputPost) {
   const chunks = chunkPost(post)
   const embeddingConfig = await resolveEmbeddingConfig()
-
-  if (!chunks.length) {
-    await deletePostChunksByPostId(post.id)
-    return {
-      indexedPosts: 1,
-      chunks: 0,
-      embeddingModel: embeddingConfig.model,
-      embeddingDim: embeddingConfig.dimensions
-    }
-  }
 
   // Keep batches compatible with embedding providers that accept at most 10 inputs.
   const batchSize = 10
@@ -66,11 +23,9 @@ export async function indexPost(post: ChunkInputPost): Promise<RebuildIndexResul
     allEmbeddings.push(...embeddings)
   }
 
-  await replacePostChunks(post.id, chunks, allEmbeddings, embeddingConfig.model, embeddingConfig.dimensions)
-
   return {
-    indexedPosts: 1,
-    chunks: chunks.length,
+    chunks,
+    embeddings: allEmbeddings,
     embeddingModel: embeddingConfig.model,
     embeddingDim: embeddingConfig.dimensions
   }

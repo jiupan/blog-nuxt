@@ -15,6 +15,7 @@ export default defineEventHandler(async () => {
     { loc: '/tags', changefreq: 'daily', priority: 0.6 },
     { loc: '/about', changefreq: 'monthly', priority: 0.5 },
     { loc: '/tools' },
+    { loc: '/tools/resume', changefreq: 'monthly', priority: 0.5 },
     { loc: '/link' },
     { loc: '/lab' },
     ...categories

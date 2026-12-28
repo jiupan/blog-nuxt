@@ -1,39 +1,48 @@
 <template>
   <div class="home-page" :class="{ 'has-single-hero': singleHero }" :style="heroThemeStyle">
+    <h1 class="sr-only">{{ homeSeoTitle }}</h1>
     <div v-if="currentHeroPost" class="hero-backdrop" aria-hidden="true">
       <Transition name="hero-backdrop">
-        <img v-if="heroBackdrop.image" :key="heroBackdrop.image" :src="heroBackdrop.image" alt="" decoding="async" fetchpriority="low">
+        <picture v-if="heroBackdrop.image" :key="heroBackdrop.image">
+          <source media="(max-width: 768px)" :srcset="transparentPixel">
+          <img :src="heroBackdrop.image" :srcset="coverSrcset(heroBackdrop.image)" :sizes="heroSizes" alt="" decoding="async" fetchpriority="low">
+        </picture>
       </Transition>
     </div>
     <section class="home-shell content-layout pt-2">
       <div v-if="heroPosts.length" class="mobile-hero" data-home-enter="hero">
         <div ref="mobileCarousel" class="mobile-hero-carousel" aria-label="精选文章" @scroll.passive="syncMobileHero">
           <NuxtLink
-            v-for="(item, index) in heroPosts"
+            v-for="(item, index) in mobileSlides"
             :key="`mobile-hero-${item.id}`"
             :to="item.to"
             class="mobile-hero-slide"
           >
-            <img
-              :src="heroCover(item.cover)"
-              alt=""
-              class="mobile-hero-image"
-              :loading="index === 0 ? 'eager' : 'lazy'"
-              decoding="async"
-              :fetchpriority="index === 0 ? 'high' : 'low'"
-              @error="markHeroCoverFailed($event)"
-            >
+            <picture>
+              <source media="(width > 768px)" :srcset="transparentPixel">
+              <img
+                :src="heroCover(item.cover)"
+                :srcset="coverSrcset(heroCover(item.cover))"
+                :sizes="singleHero ? 'calc(100vw - 40px)' : 'calc(100vw - 96px)'"
+                alt=""
+                class="mobile-hero-image"
+                :loading="index === 0 ? 'eager' : 'lazy'"
+                decoding="async"
+                :fetchpriority="index === 0 ? 'high' : 'low'"
+                @error="markHeroCoverFailed($event)"
+              >
+            </picture>
             <span class="mobile-hero-shade" aria-hidden="true" />
-            <span class="mobile-hero-title">{{ item.title }}</span>
+            <h2 class="mobile-hero-title">{{ item.title }}</h2>
           </NuxtLink>
         </div>
         <div v-if="singleHero && heroPosts.length > 1" class="hero-indicators mobile-hero-indicators">
           <button
-            v-for="(item, index) in heroPosts"
+            v-for="(item, index) in mobileSlides"
             :key="item.id"
             type="button"
-            :class="{ 'is-active': item.id === currentHeroPost?.id }"
-            :aria-current="item.id === currentHeroPost?.id ? 'true' : undefined"
+            :class="{ 'is-active': item.id === mobileActiveId }"
+            :aria-current="item.id === mobileActiveId ? 'true' : undefined"
             :aria-label="`切换到第 ${index + 1} 张`"
             @click="goToMobileHero(index)"
           />
@@ -43,20 +52,23 @@
       <div class="hero-board" :class="{ 'has-no-posts': !latest, 'has-hero-controls': heroPosts.length > 1 }" data-home-enter="hero">
         <NuxtLink :to="currentHeroPost ? postPath(currentHeroPost.slug) : '/archive'" class="hero-main">
           <Transition name="hero-fade">
-            <img
-              :key="heroTransitionKey"
-              :src="heroImage"
-              alt=""
-              class="hero-image"
-              decoding="async"
-              fetchpriority="high"
-              @error="markHeroCoverFailed($event)"
-            >
+            <picture :key="heroTransitionKey" class="hero-image">
+              <source media="(max-width: 768px)" :srcset="transparentPixel">
+              <img
+                :src="heroImage"
+                :srcset="coverSrcset(heroImage)"
+                :sizes="heroSizes"
+                alt=""
+                decoding="async"
+                fetchpriority="high"
+                @error="markHeroCoverFailed($event)"
+              >
+            </picture>
           </Transition>
           <div class="hero-copy">
             <Transition name="hero-copy" mode="out-in">
               <div :key="heroTransitionKey" class="hero-copy-content">
-                <h1>{{ currentHeroPost?.title || siteName }}</h1>
+                <h2>{{ currentHeroPost?.title || siteName }}</h2>
                 <p v-if="!singleHero || heroPosts.length > 1">
                   <Icon v-if="latest || singleHero" name="i-lucide-star" mode="svg" aria-hidden="true" />
                   {{ singleHero || heroSelection?.data.configured ? '精选推荐' : currentHeroPost?.isPinned ? '置顶推荐' : (latest ? '最新发布' : '暂无已发布文章') }}
@@ -79,7 +91,7 @@
             @focus="setActiveHeroPost(item)"
           >
             <span class="hero-link-icon">
-              <img v-if="item.memeIcon" :src="item.memeIcon" alt="" aria-hidden="true">
+              <img v-if="item.memeIcon" loading="lazy" :src="item.memeIcon" alt="" aria-hidden="true">
               <Icon v-else :name="item.icon" mode="svg" aria-hidden="true" />
             </span>
             <span>{{ item.title }}</span>
@@ -133,7 +145,7 @@
         {{ topicTooltip.label }}
       </div>
 
-      <main :aria-busy="listPending" data-home-enter="posts">
+      <div data-post-list :aria-busy="listPending" data-home-enter="posts">
         <template v-if="showListSkeleton">
           <div v-if="useArchiveCardStyle" class="home-archive-list home-archive-desktop" role="status" aria-label="正在加载文章">
             <PostCardSkeleton variant="archive" :count="pageSize" />
@@ -151,25 +163,8 @@
 
         <template v-else-if="displayPosts.length">
           <div
-            v-if="useArchiveCardStyle"
-            :key="`archive-${listRevealVersion}`"
-            class="home-archive-list home-archive-desktop"
-            :class="listRevealClass"
-          >
-            <div
-              v-for="(post, index) in posts"
-              :key="post.id"
-              class="topic-card-reveal"
-              :style="{ '--topic-card-order': index }"
-            >
-              <ArchivePostCard :post="post" render-offscreen />
-            </div>
-          </div>
-
-          <div
-            :key="`grid-${listRevealVersion}`"
-            class="post-grid"
-            :class="[listRevealClass, { 'home-grid-mobile': useArchiveCardStyle }]"
+            :key="listRevealVersion"
+            :class="[listRevealClass, useArchiveCardStyle ? 'home-archive-list' : 'post-grid']"
           >
             <div
               v-for="(post, index) in displayPosts"
@@ -177,14 +172,21 @@
               class="topic-card-reveal"
               :style="{ '--topic-card-order': index }"
             >
-              <article class="post-card">
+              <ArchivePostCard
+                v-if="useArchiveCardStyle"
+                :post="post.source"
+                :badge="post.memeIcon"
+                :latest="isLatest(post.source.isPinned, index)"
+                home-card render-offscreen
+              />
+              <article v-else class="post-card">
                 <NuxtLink
                   :to="post.to"
                   :aria-label="post.title"
                   class="post-cover"
                 >
                   <template v-if="post.cover && !failedCoverUrls.has(post.cover)">
-                    <PostCoverImage :src="post.cover" alt="" class="cover-image" @error="failedCoverUrls.add(post.cover)" />
+                    <PostCoverImage :src="post.cover" sizes="(max-width: 768px) calc(100vw - 40px), 440px" alt="" class="cover-image" @error="failedCoverUrls.add(post.cover)" />
                     <span class="cover-overlay" aria-hidden="true" />
                     <span class="cover-word" aria-hidden="true">{{ post.coverWord }}</span>
                     <span class="cover-icon" :class="{ 'has-meme': Boolean(post.memeIcon) }" aria-hidden="true">
@@ -200,12 +202,13 @@
                       置顶
                     </span>
                     <span>{{ post.category }}</span>
-                    <span v-if="!popular && index < 2 && !post.isPinned">最新</span>
+                    <span v-if="isLatest(post.source.isPinned, index)">最新</span>
                   </div>
-                  <NuxtLink :to="post.to" class="post-title">
+                  <h2><NuxtLink :to="post.to" class="post-title">
                     <span>{{ post.title }}</span>
                     <span class="read-more-cue" aria-hidden="true">→</span>
-                  </NuxtLink>
+                  </NuxtLink></h2>
+                  <p v-if="post.source.summary" class="mobile-abstract">{{ post.source.summary }}</p>
                   <div class="post-tags">
                     <span v-for="tag in post.tags" :key="tag"># {{ tag }}</span>
                     <time>{{ post.date }}</time>
@@ -222,7 +225,7 @@
         </div>
 
         <SeoPagination v-if="!listError" :page="currentPage" :total="totalPages" :page-to="pageTo" />
-      </main>
+      </div>
 
       <PublicSidebar
         class="sidebar"
@@ -240,10 +243,11 @@
 </template>
 
 <script setup lang="ts">
+import { coverSrcset } from '~/utils/responsive-image'
 import PointerGlow from '~/components/PointerGlow.vue'
 import PostCoverImage from '~/components/PostCoverImage.vue'
 import { defaultSeoDescription } from '~/utils/seo'
-import type { ApiResult, PublicMemeImagePayload } from '~~/types/api'
+import type { ApiResult } from '~~/types/api'
 import type { HomeHeroPayload, HomeHeroPost, PublicPostListPayload } from '~~/types/dto/post'
 import type { TaxonomyItem } from '~~/types/dto/taxonomy'
 import { categoryNavigation } from '~/utils/category-navigation'
@@ -268,10 +272,13 @@ const [{ data, status: listStatus, error: listError, refresh: refreshPosts }, { 
   useFetch<ApiResult<PublicPostListPayload>>('/api/posts', { query: computed(() => ({ page: currentPage.value, pageSize, category: categorySlug.value || undefined, sort: popular.value ? 'popular' : undefined })) }),
   useFetch<ApiResult<TaxonomyItem[]>>('/api/categories'),
   useFetch<ApiResult<TaxonomyItem[]>>('/api/tags'),
-  useFetch<ApiResult<PublicMemeImagePayload[]>>('/api/gallery/memes'),
+  useFetch<ApiResult<{ cards: string[], hero: string[] }>>('/api/home/memes', {
+    query: computed(() => ({ group: siteSettings.value.hero_meme_group || undefined }))
+  }),
   useFetch<ApiResult<HomeHeroPayload>>('/api/home/hero', { key: 'home-hero-selection' })
 ])
 
+if (import.meta.server && listError.value) throw publicPageError(listError.value)
 assertPublicPageExists(data.value?.data)
 
 const posts = computed(() => data.value?.data.items || [])
@@ -300,20 +307,15 @@ const totalPages = computed(() => Math.ceil(totalPosts.value / pageSize))
 
 const categories = computed(() => categoryData.value?.data || [])
 const tags = computed(() => tagData.value?.data || [])
-const memeImages = computed(() => memeData.value?.data || [])
-const memeIcons = computed(() => memeImages.value.map(image => image.url))
-const heroMemeIcons = computed(() => {
-  const group = siteSettings.value.hero_meme_group
-  if (!group) return []
-
-  const memeGroup = group === 'ungrouped' ? null : group
-  return memeImages.value.filter(image => image.memeGroup === memeGroup).map(image => image.url)
-})
+const memeIcons = computed(() => memeData.value?.data.cards || [])
+const heroMemeIcons = computed(() => memeData.value?.data.hero || [])
 const heroMemeOffset = useState('home-hero-meme-offset', () => Math.floor(Math.random() * 10000))
 const activeHeroId = ref<number | null>(null)
 const latest = computed(() => heroPosts.value[0])
 const currentHeroPost = computed(() => heroPosts.value.find(post => post.id === activeHeroId.value) || latest.value)
 const failedHeroCovers = reactive(new Set<string>())
+const transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
+const heroSizes = computed(() => singleHero.value ? '(min-width: 1280px) 920px, 72vw' : '(min-width: 1280px) 840px, 68vw')
 const heroImage = computed(() => heroCover(currentHeroPost.value?.cover))
 
 function heroCover(cover?: string | null) {
@@ -327,7 +329,8 @@ function markHeroCoverFailed(event: Event) {
 const heroTransitionKey = computed(() => currentHeroPost.value?.id || 'hero-empty')
 const homeSeoTitle = computed(() => {
   const subtitle = siteSettings.value.site_subtitle?.trim()
-  return subtitle && subtitle !== '个人博客' ? `${siteName.value} - ${subtitle}` : `${siteName.value}｜AI 编程、Agent 实践与技术笔记`
+  const title = subtitle && subtitle !== '个人博客' ? `${siteName.value} - ${subtitle}` : `${siteName.value}｜AI 编程、Agent 实践与技术笔记`
+  return currentPage.value > 1 ? title + ' · 第 ' + currentPage.value + ' 页' : title
 })
 
 
@@ -345,6 +348,10 @@ const coverStyles = [
   { icon: 'i-lucide-flame' }
 ]
 
+function isLatest(pinned: boolean | undefined, index: number) {
+  return currentPage.value === 1 && !popular.value && !categorySlug.value && !pinned && index < 2
+}
+
 const displayPosts = computed(() => {
   return posts.value.map((post) => {
     const style = coverStyles[post.id % coverStyles.length]!
@@ -352,6 +359,7 @@ const displayPosts = computed(() => {
     const postTags = post.tags?.slice(0, 3).map((tag) => tag.name) || []
 
     return {
+      source: post,
       key: `post-${post.id}`,
       to: postPath(post.slug),
       title: post.title,
@@ -384,6 +392,15 @@ const heroPosts = computed(() => {
     }
   })
 })
+// Keep manually curated slides in their configured order.
+const mobileSlides = computed(() => {
+  const slides = heroPosts.value
+  if (heroSelection.value?.data.configured || slides.length < 2 || slides[0]?.id !== posts.value[0]?.id) return slides
+  const start = slides.findIndex((slide, index) => index > 0 && slide.cover)
+  const offset = start === -1 ? 1 : start
+  return [...slides.slice(offset), ...slides.slice(0, offset)]
+})
+const mobileActiveId = computed(() => activeHeroId.value ?? mobileSlides.value[0]?.id)
 const slideColor = computed(() => currentHeroPost.value?.color)
 const heroBackdrop = shallowRef({ image: heroImage.value, color: slideColor.value })
 const heroTheme = computed(() => heroBackdrop.value.color)
@@ -402,13 +419,15 @@ const heroThemeStyle = computed(() => {
 
 onMounted(() => {
   watch([heroImage, slideColor], async ([src, color], _, onCleanup) => {
-    if (src === heroBackdrop.value.image) {
+    if (window.matchMedia('(max-width: 768px)').matches || src === heroBackdrop.value.image) {
       heroBackdrop.value = { image: src, color }
       return
     }
     let cancelled = false
     onCleanup(() => { cancelled = true })
     const image = new Image()
+    image.sizes = heroSizes.value
+    image.srcset = coverSrcset(src) || ''
     image.src = src
     try {
       await image.decode()
@@ -466,7 +485,7 @@ function syncMobileHero() {
   if (!carousel?.clientWidth || !first) return
   const step = (carousel.children[1] as HTMLElement | undefined)?.offsetLeft
   const index = step === undefined ? 0 : Math.round(carousel.scrollLeft / (step - first.offsetLeft))
-  const post = heroPosts.value[index]
+  const post = mobileSlides.value[index]
   if (post) setActiveHeroPost(post)
 }
 
@@ -565,6 +584,7 @@ function formatDate(value?: string | Date | null) {
   }
 
   return new Date(value).toLocaleDateString('zh-CN', {
+    timeZone: postTimeZone,
     month: 'numeric',
     day: 'numeric'
   })
@@ -642,7 +662,7 @@ function formatDate(value?: string | Date | null) {
 
 .has-single-hero .hero-main { min-height: 318px; }
 .has-single-hero .hero-copy { max-width: none; }
-.has-single-hero .hero-copy h1 {
+.has-single-hero .hero-copy h2 {
   font-weight: 700;
 }
 
@@ -751,6 +771,7 @@ function formatDate(value?: string | Date | null) {
   overflow: hidden;
 }
 
+.hero-image img { width: 100%; height: 100%; object-fit: cover; }
 .hero-image {
   position: absolute;
   inset: 0;
@@ -827,7 +848,7 @@ function formatDate(value?: string | Date | null) {
   transform: translateY(-4px);
 }
 
-.hero-copy h1 {
+.hero-copy h2 {
   display: -webkit-box;
   overflow: hidden;
   margin: 0;
@@ -990,7 +1011,7 @@ function formatDate(value?: string | Date | null) {
   align-items: start;
 }
 
-.content-layout > main { grid-area: posts; min-width: 0; }
+.content-layout > [data-post-list] { grid-area: posts; min-width: 0; }
 .has-single-hero .content-layout {
   grid-template-columns: minmax(0, 1fr) 300px;
   grid-template-areas: 'hero sidebar' 'topics sidebar' 'posts sidebar';
@@ -1022,7 +1043,7 @@ function formatDate(value?: string | Date | null) {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.home-grid-mobile { display: none; }
+.home-grid-mobile, .mobile-abstract { display: none; }
 
 .post-card {
   overflow: hidden;
@@ -1622,6 +1643,23 @@ function formatDate(value?: string | Date | null) {
     bottom: 22px;
   }
 
+  .topic-tabs {
+    padding-right: 26px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  }
+  .mobile-abstract {
+    display: -webkit-box;
+    margin-top: 8px;
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--theme-text-muted);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .cover-word { display: none; }
+  .cover-icon { right: 12px; bottom: 12px; width: 42px; height: 42px; border-radius: 12px; border-width: 3px; }
+  .cover-icon :deep(svg), .cover-icon :deep(span) { width: 24px; height: 24px; }
   .post-cover {
     min-height: 170px;
   }

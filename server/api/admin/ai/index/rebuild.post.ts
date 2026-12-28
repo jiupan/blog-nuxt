@@ -1,6 +1,6 @@
 import { requireAdmin } from '~~/server/utils/auth'
 import { ok } from '~~/server/utils/response'
-import { rebuildPublishedPostIndex } from '~~/server/services/rag/indexer.service'
+import { rebuildPublishedPostIndex } from '~~/server/services/knowledge/knowledge.service'
 
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)

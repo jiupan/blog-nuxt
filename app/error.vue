@@ -8,20 +8,21 @@
         <span class="error-grid" />
       </div>
 
-      <main class="error-stage">
+      <div class="error-stage">
         <section class="error-card" :style="cardStyle" aria-labelledby="error-title">
           <span class="card-highlight" aria-hidden="true" />
 
           <div class="error-code" aria-hidden="true">{{ statusCode }}</div>
           <span class="error-divider" aria-hidden="true" />
 
-          <p class="error-kicker">PAGE NOT FOUND</p>
-          <h1 id="error-title">走进了一片未知区域</h1>
+          <p class="error-kicker">{{ statusCode === 404 ? 'PAGE NOT FOUND' : 'REQUEST FAILED' }}</p>
+          <h1 id="error-title">{{ statusCode === 404 ? '走进了一片未知区域' : '页面暂时无法访问' }}</h1>
           <p class="error-description">
             {{ errorDescription }}
           </p>
 
           <div class="error-actions">
+            <button v-if="statusCode >= 500" type="button" class="primary-action" @click="retry">重新加载</button>
             <button type="button" class="primary-action" @click="goHome">
               <UIcon name="i-lucide-arrow-left" class="size-4" />
               返回首页
@@ -32,7 +33,7 @@
             </button>
           </div>
 
-          <nav class="error-links" aria-label="404 快速导航">
+          <nav class="error-links" aria-label="快速导航">
             <a href="/about">关于作者</a>
             <i aria-hidden="true" />
             <a href="/archive">文章归档</a>
@@ -40,7 +41,7 @@
             <a href="/lab">实验室</a>
           </nav>
         </section>
-      </main>
+      </div>
     </div>
   </NuxtLayout>
 </template>
@@ -63,7 +64,8 @@ const cardStyle = computed(() => ({
 }))
 
 useHead({
-  title: () => `${statusCode.value} - 页面未找到`
+  title: () => `${statusCode.value} - ${statusCode.value === 404 ? '页面未找到' : '页面暂时无法访问'}`,
+  meta: [{ name: 'robots', content: 'noindex, follow' }]
 })
 
 function handlePointerMove(event: PointerEvent) {
@@ -75,6 +77,10 @@ function handlePointerMove(event: PointerEvent) {
 function resetTilt() {
   tiltX.value = 0
   tiltY.value = 0
+}
+
+function retry() {
+  window.location.reload()
 }
 
 function goHome() {

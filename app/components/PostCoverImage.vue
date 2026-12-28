@@ -4,6 +4,8 @@
     class="post-cover-image"
     :class="{ 'is-pending': pending }"
     :src="src"
+    :srcset="coverSrcset(src)"
+    :sizes="sizes || '176px'"
     :alt="alt"
     :fetchpriority="prioritized ? 'high' : 'low'"
     :loading="prioritized ? 'eager' : 'lazy'"
@@ -15,8 +17,9 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { coverSrcset } from '~/utils/responsive-image'
 
-const props = defineProps<{ src: string, alt: string }>()
+const props = defineProps<{ src: string, alt: string, sizes?: string }>()
 const emit = defineEmits<{ load: [], error: [] }>()
 const image = ref<HTMLImageElement | null>(null)
 // SSR 保留图片，挂载后让屏幕外的封面等到进入视口再显现。

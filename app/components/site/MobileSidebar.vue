@@ -1,8 +1,14 @@
 <template>
   <Teleport to="body">
-    <Transition name="mobile-panel" @after-leave="finishClose">
-      <div v-if="open" ref="overlay" class="mobile-sidebar-overlay" @click.self="close">
-        <aside class="mobile-sidebar-panel" aria-label="侧边信息">
+    <Transition name="mobile-panel" appear @enter="showPanel" @after-leave="finishClose">
+      <dialog
+        v-if="open" ref="overlay" class="mobile-sidebar-overlay" aria-label="侧边菜单"
+        @cancel.prevent="close" @click.self="close" @keydown.tab="trapTab"
+      >
+        <div class="mobile-sidebar-panel">
+          <button type="button" class="mobile-panel-close" autofocus aria-label="关闭侧边菜单" @click="close">
+            <Icon name="i-lucide-x" aria-hidden="true" />
+          </button>
           <SiteAccountMenu mobile @navigate="close" />
           <section class="mobile-stats-card">
             <NuxtLink to="/archive" @click="close">
@@ -32,7 +38,7 @@
                 @click="close"
               >
                 <Icon v-if="item.icon" :name="item.icon" class="mobile-row-icon" aria-hidden="true" />
-                <component v-else :is="footerActionIcon(item.fallbackIcon)" class="mobile-row-icon" aria-hidden="true" />
+                <component :is="footerActionIcon(item.fallbackIcon)" v-else class="mobile-row-icon" aria-hidden="true" />
                 <span>{{ item.to === '/about' && item.title === '我的' ? '关于作者' : item.title }}</span>
               </NuxtLink>
             </div>
@@ -46,8 +52,8 @@
               </NuxtLink>
             </div>
           </div>
-        </aside>
-      </div>
+        </div>
+      </dialog>
     </Transition>
   </Teleport>
 </template>
@@ -72,7 +78,9 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
-const overlay = useTemplateRef<HTMLElement>('overlay')
+const overlay = useTemplateRef<HTMLDialogElement>('overlay')
+let opener: HTMLElement | null = null
+let viewport: MediaQueryList | undefined
 let closing: Promise<void> | undefined
 let resolveClose: (() => void) | undefined
 let removeGuard: (() => void) | undefined
@@ -84,17 +92,38 @@ function close() {
 }
 
 function finishClose() {
+  if (opener?.isConnected) opener.focus({ preventScroll: true })
+  opener = null
   resolveClose?.()
   resolveClose = undefined
   closing = undefined
 }
 
-function handleEscape(event: KeyboardEvent) {
-  if (event.key === 'Escape' && props.open) close()
+function showPanel(element: Element) {
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  // Native modal dialogs make all other page content inert.
+  if (element instanceof HTMLDialogElement) element.showModal()
+}
+
+function trapTab(event: KeyboardEvent) {
+  const targets = overlay.value?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')
+  if (!targets?.length) return
+  const first = targets[0]!
+  const last = targets[targets.length - 1]!
+  if (document.activeElement === (event.shiftKey ? first : last)) {
+    event.preventDefault()
+    const target = event.shiftKey ? last : first
+    target.focus()
+  }
+}
+
+function closeOnDesktop() {
+  if (viewport?.matches) close()
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', handleEscape)
+  viewport = window.matchMedia('(min-width: 761px)')
+  viewport.addEventListener('change', closeOnDesktop)
   removeGuard = router.beforeResolve(async (to, from) => {
     if (to.path === from.path) return
     close()
@@ -103,7 +132,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleEscape)
+  viewport?.removeEventListener('change', closeOnDesktop)
   removeGuard?.()
   finishClose()
 })
