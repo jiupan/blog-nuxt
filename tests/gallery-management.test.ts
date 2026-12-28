@@ -1,7 +1,10 @@
-import { mkdtemp, mkdir, writeFile, readFile, access, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, access, rm, symlink, utimes } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
+import { getPreview } from '../server/services/media/previews'
+import { cleanupPreviews } from '../server/services/media/preview-cleanup'
+import { coverSrcset } from '../app/utils/responsive-image'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 
 const db = vi.hoisted(() => ({ post: { findMany: vi.fn() }, setting: { findMany: vi.fn() }, bookmark: { findMany: vi.fn() } }))
@@ -28,6 +31,40 @@ async function file(path: string) {
   await writeFile(target, 'fixture')
 }
 
+it('expires only generated files and trims the oldest previews before recent ones', async () => {
+  const base = 'a'.repeat(64)
+  const cache = '.previews/' + base
+  const temp = '.webp.12345678-1234-4000-8000-123456789012.tmp'
+  const expired = cache + '-96.webp'
+  const stale = cache + '-360' + temp
+  const oldest = cache + '-360.webp'
+  const recent = cache + '-640.webp'
+  const fresh = cache + '-960.webp'
+  const protectedFiles = [base + '-360.webp', '.previews/manual.webp', cache + '-100.webp']
+  expect(await cleanupPreviews(root)).toBe(0)
+  for (const name of [expired, stale, oldest, recent, ...protectedFiles]) {
+    await file(name)
+    const date = new Date(Date.now() - (name === recent ? 2 : name === oldest ? 4 : 31) * 86400000)
+    await utimes(join(root, name), date, date)
+  }
+  const active = cache + '-640' + temp
+  await file(active)
+  await file(fresh)
+  expect(await cleanupPreviews(root)).toBe(2)
+  expect(await cleanupPreviews(root, 14)).toBe(1)
+  for (const name of [expired, stale, oldest]) await expect(access(join(root, name))).rejects.toMatchObject({ code: 'ENOENT' })
+  for (const name of [fresh, active, recent, ...protectedFiles]) expect(await readFile(join(root, name), 'utf8')).toBe('fixture')
+})
+
+it('does not traverse a redirected preview directory', async () => {
+  const name = 'images/' + 'b'.repeat(64) + '-360.webp'
+  await file(name)
+  await utimes(join(root, name), 1, 1)
+  await symlink(join(root, 'images'), join(root, '.previews'), 'junction')
+  expect(await cleanupPreviews(root, 0)).toBe(0)
+  expect(await readFile(join(root, name), 'utf8')).toBe('fixture')
+})
+
 it('preserves legacy random covers, while article-specific cover uploads stay out of the pool', async () => {
   await file('covers/legacy.webp')
   const buffer = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } }).png().toBuffer()
@@ -36,6 +73,32 @@ it('preserves legacy random covers, while article-specific cover uploads stay ou
   const images = await gallery.listGalleryImages()
   expect(images.find(item => item.url === uploaded.url)?.collection).toBe('images')
   expect(await gallery.getRandomCoverUrl()).toBe('/uploads/covers/legacy.webp')
+})
+
+it('resizes only local covers, hides derivatives and preserves originals on cache hits', async () => {
+  const buffer = await sharp({ create: { width: 800, height: 400, channels: 3, background: 'red' } }).png().toBuffer()
+  const { url } = await uploadImage(buffer, 'cover')
+  const source = join(root, url.slice('/uploads/'.length))
+  const original = await readFile(source)
+  const preview = await getPreview(root, source, 360, 0)
+  expect(await sharp(preview!).metadata()).toMatchObject({ width: 360, height: 180, format: 'webp' })
+  expect(await getPreview(root, source, 960, 0)).toBeNull()
+  expect(await getPreview(root, source, 123, 0)).toBeNull()
+  expect(await readFile(source)).toEqual(original)
+  expect((await gallery.listGalleryImages()).map(item => item.url)).toEqual([url])
+  expect(coverSrcset(url)).toContain(url + '?preview=360 360w')
+  expect(coverSrcset(url + '?signature=example')).toBeUndefined()
+  expect(coverSrcset('https://example.com/image.jpg')).toBeUndefined()
+  expect(coverSrcset('/uploads/animated.gif')).toBeUndefined()
+})
+
+it('refreshes the public meme index on upload and deletion', async () => {
+  expect(await gallery.listPublicMemeImages()).toEqual([])
+  const input = await sharp({ create: { width: 120, height: 120, channels: 3, background: 'blue' } }).png().toBuffer()
+  const { url } = await uploadImage(input, 'meme')
+  expect(await gallery.listPublicMemeImages()).toMatchObject([{ url }])
+  await gallery.deleteGalleryImage(url)
+  expect(await gallery.listPublicMemeImages()).toEqual([])
 })
 
 it('disables random selection without removing the file or changing its URL', async () => {

@@ -1,6 +1,8 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { readFile, stat } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
+import { getQuery } from 'h3'
+import { getPreview } from '../../services/media/previews'
 
 const mimeMap: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -21,7 +23,8 @@ export default defineEventHandler(async (event) => {
   const filepath = resolve(uploadRoot, ...requestedPath.split('/').filter(Boolean))
   const relativePath = relative(uploadRoot, filepath)
 
-  if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || relativePath === '' || isAbsolute(relativePath)) {
+  if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || relativePath === '' || isAbsolute(relativePath)
+    || relativePath.split(sep)[0]?.toLowerCase() === '.previews') {
     throw createError({ statusCode: 404, statusMessage: 'File not found' })
   }
 
@@ -32,6 +35,15 @@ export default defineEventHandler(async (event) => {
 
   const ext = filepath.slice(filepath.lastIndexOf('.')).toLowerCase()
   const contentType = mimeMap[ext] || 'application/octet-stream'
+  const width = getQuery(event).preview
+  if (typeof width === 'string' && /^(96|360|640|960)$/.test(width)) {
+    const preview = await getPreview(uploadRoot, filepath, Number(width), fileStat.mtimeMs)
+    if (preview) {
+      setHeader(event, 'Content-Type', 'image/webp')
+      setHeader(event, 'Cache-Control', 'public, max-age=86400')
+      return preview
+    }
+  }
   setHeader(event, 'Content-Type', contentType)
   if (contentType.startsWith('video/')) {
     setHeader(event, 'Accept-Ranges', 'bytes')

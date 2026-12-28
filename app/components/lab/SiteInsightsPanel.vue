@@ -29,7 +29,7 @@
         <div class="trend-bars">
           <div v-for="item in result.publishingTrend" :key="item.label">
             <span>{{ item.label }}</span>
-            <i :style="{ height: `${trendBarHeight(item.count)}%` }"></i>
+            <i :style="{ height: `${trendBarHeight(item.count)}%` }" />
             <strong>{{ item.count }}</strong>
           </div>
         </div>
@@ -40,7 +40,7 @@
         <div class="category-bars">
           <div v-for="item in result.categories.slice(0, 6)" :key="item.id">
             <span>{{ item.name }}</span>
-            <b><i :style="{ width: `${item.percentage}%` }"></i></b>
+            <b><i :style="{ width: `${item.percentage}%` }" /></b>
             <strong>{{ item.count }}</strong>
           </div>
         </div>

@@ -17,3 +17,5 @@ blog-app.tar
 
 # 评论导入报告，含对账明细，按需留存不提交
 /reports
+data/knowledge-files/
+.deploy-backups/

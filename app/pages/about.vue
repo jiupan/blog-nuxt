@@ -31,7 +31,8 @@ const siteSettings = useSiteSettings()
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const aboutLayoutActive = useState<boolean>('about-layout-active', () => false)
 
-const { data } = await useFetch<ApiResult<AboutProfile>>('/api/about')
+const { data, error } = await useFetch<ApiResult<AboutProfile>>('/api/about')
+if (import.meta.server && error.value) throw publicPageError(error.value)
 const profile = computed(() => data.value?.data ?? emptyAboutProfile)
 const authorAvatar = computed(() => siteSettings.value.sidebar_author_avatar)
 
@@ -122,7 +123,7 @@ onUnmounted(() => {
   aboutLayoutActive.value = false
 })
 
-useSeoMeta({
+usePageSeo({
   title: () => profile.value.name ? `关于 - ${profile.value.name}` : '关于作者',
   description: () => profile.value.description.replace(/\s+/g, ' ').slice(0, 160) || '了解博客作者。'
 })

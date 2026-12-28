@@ -995,13 +995,33 @@ html:has(.site-search-modal[open]) {
     height: 24px;
   }
 
-  .mobile-sidebar-overlay {
+  .mobile-sidebar-overlay[open] {
     position: fixed;
     inset: 0;
     z-index: 70;
     display: block;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: inherit;
     background: transparent;
   }
+  .mobile-sidebar-overlay::backdrop { background: transparent; }
+  .mobile-panel-close {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    margin: -6px -4px 6px auto;
+    border-radius: 50%;
+    color: var(--theme-text);
+    cursor: pointer;
+  }
+  .mobile-panel-close:is(:hover, :focus-visible) { background: var(--theme-surface); }
 
   html:has(.mobile-sidebar-overlay) {
     overflow-y: hidden;

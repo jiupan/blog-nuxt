@@ -123,7 +123,7 @@ function createMarkdownRenderer(slugger: Slugger, toc: RenderedMarkdown['toc']) 
   md.renderer.rules.heading_open = (
     tokens: Token[],
     idx: number,
-    options: any,
+    options: typeof md.options,
     env: unknown,
     self: Renderer
   ) => {

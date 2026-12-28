@@ -1,7 +1,14 @@
+x-blog-logging: &blog-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    logging: *blog-logging
     environment:
       POSTGRES_DB: nuxt_blog
       POSTGRES_USER: blog
@@ -16,6 +23,7 @@ services:
     init: true
     ipc: host
     restart: unless-stopped
+    logging: *blog-logging
     depends_on:
       - postgres
     env_file:
@@ -23,6 +31,13 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://blog:blog_password@postgres:5432/nuxt_blog?schema=public
+      NUXT_PUBLIC_SITE_NAME: ${NUXT_PUBLIC_SITE_NAME:-${SITE_NAME:-Jiupan Blog}}
+      NUXT_KNOWLEDGE_WORKER_ENABLED: "${NUXT_KNOWLEDGE_WORKER_ENABLED:-${KNOWLEDGE_WORKER_ENABLED:-true}}"
+      NUXT_KNOWLEDGE_WORKER_POLL_INTERVAL_MS: "${NUXT_KNOWLEDGE_WORKER_POLL_INTERVAL_MS:-${KNOWLEDGE_WORKER_POLL_INTERVAL_MS:-2000}}"
+      NUXT_KNOWLEDGE_WORKER_HEARTBEAT_INTERVAL_MS: "${NUXT_KNOWLEDGE_WORKER_HEARTBEAT_INTERVAL_MS:-${KNOWLEDGE_WORKER_HEARTBEAT_INTERVAL_MS:-15000}}"
+      NUXT_KNOWLEDGE_WORKER_LEASE_TIMEOUT_MS: "${NUXT_KNOWLEDGE_WORKER_LEASE_TIMEOUT_MS:-${KNOWLEDGE_WORKER_LEASE_TIMEOUT_MS:-60000}}"
+      NUXT_PUBLIC_SITE_URL: ${SITE_URL:-http://localhost:3000}
+      NUXT_SITE_URL: ${SITE_URL:-http://localhost:3000}
       UPLOAD_DIR: /app/uploads
       KNOWLEDGE_FILE_DIR: /app/data/knowledge-files
       SITE_URL: http://localhost

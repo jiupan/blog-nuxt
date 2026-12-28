@@ -3,6 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { updateGalleryMetadata } from './gallery-metadata'
+import { invalidateMemeIndex } from './meme-index'
+import { warmPreviews } from './previews'
 import { badRequest } from '../../utils/api-error'
 import { resolveUploadRoot, toUploadUrl } from './path-safety'
 import { normalizeSlug } from '../../utils/slug'
@@ -78,6 +80,10 @@ export async function uploadImage(input: Buffer, purpose: UploadPurpose, memeGro
   } else await writeFile(join(uploadRoot, relativePath), output.data)
 
   if (purpose === 'cover' && !existed) await updateGalleryMetadata([relativePath], { inRandomPool: false })
+  if (isMeme) invalidateMemeIndex()
+  if (!existed && (isCover || isMeme || purpose === 'image')) {
+    await warmPreviews(uploadRoot, join(uploadRoot, relativePath), isMeme)
+  }
 
   return {
     url: toUploadUrl(relativePath),

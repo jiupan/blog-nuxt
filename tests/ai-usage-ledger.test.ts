@@ -23,6 +23,8 @@ it('records article attempts against a ledger independent of conversation histor
   const work = vi.fn().mockRejectedValue(new Error('test provider failure'))
   await expect(withUsageLedger(event, { userId: 7 }, articleChatFeature, 3, work)).rejects.toThrow('test provider failure')
   expect(db.aiUsageLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 7, feature: articleChatFeature, status: 'PENDING' }) })
+  expect(db.aiUsageLog.create.mock.calls[0]![0].data).not.toHaveProperty('ip')
+  expect(db.aiUsageLog.create.mock.calls[0]![0].data).not.toHaveProperty('userAgent')
   expect(db.aiUsageLog.update).toHaveBeenCalledWith({ where: { id: 5 }, data: { status: 'FAILED' } })
   await expect(getAiQuota({ userId: 7 }, true, 3)).resolves.toMatchObject({ remaining: 1 })
   expect(db.aiUsageLog.count).toHaveBeenLastCalledWith({ where: expect.objectContaining({

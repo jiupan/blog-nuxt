@@ -49,7 +49,7 @@ export async function buildRelatedPostCandidates(input: CurrentPostForRelated) {
         tags: { include: { tag: true } }
       },
       orderBy: [
-        { createdAt: 'desc' },
+        { publishedAt: 'desc' },
         { id: 'desc' }
       ],
       take: 120
@@ -137,7 +137,7 @@ function cleanText(content: string) {
     .replace(/!\[[^\]]*]\([^)]+\)/g, ' ')
     .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/[#>*_~\-]+/g, ' ')
+    .replace(/[#>*_~-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }

@@ -2,6 +2,8 @@ import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promi
 import { extname, join } from 'node:path'
 import { prisma } from '../../utils/prisma'
 import { readGalleryMetadata, updateGalleryMetadata } from './gallery-metadata'
+import { invalidateMemeIndex, readMemeIndex } from './meme-index'
+import { removePreviews } from './previews'
 import { badRequest, conflict, notFound } from '~~/server/utils/api-error'
 import { resolveUploadPath, resolveUploadRoot, toUploadRelativePath, toUploadUrl } from './path-safety'
 import type { PublicMemeImagePayload } from '~~/types/api'
@@ -112,10 +114,17 @@ async function saveMemeGroups(groups: MemeGroup[]) {
   const memeRoot = join(resolveUploadRoot(useRuntimeConfig().uploadDir), 'memes')
   await mkdir(memeRoot, { recursive: true })
   await writeFile(join(memeRoot, memeGroupsFilename), JSON.stringify(groups, null, 2), 'utf8')
+  invalidateMemeIndex()
 }
 
 export async function listPublicMemeImages(memeGroup?: string): Promise<PublicMemeImagePayload[]> {
   const uploadRoot = resolveUploadRoot(useRuntimeConfig().uploadDir)
+  const images = await readMemeIndex(uploadRoot, () => scanMemes(uploadRoot))
+  if (!memeGroup) return images
+  return images.filter(image => image.memeGroup === (memeGroup === 'ungrouped' ? null : memeGroup))
+}
+
+async function scanMemes(uploadRoot: string) {
   const memeRoot = join(uploadRoot, 'memes')
   const images: PublicMemeImagePayload[] = []
   const metadata = await readGalleryMetadata()
@@ -130,7 +139,6 @@ export async function listPublicMemeImages(memeGroup?: string): Promise<PublicMe
     if (!relativePath) return
     const storedGroup = metadata[relativePath]?.memeGroup
     const resolvedGroup = storedGroup === undefined ? resolveMemeGroup(relativePath) : storedGroup
-    if (memeGroup && (memeGroup === 'ungrouped' ? resolvedGroup : resolvedGroup !== memeGroup)) return
 
     images.push({
       name,
@@ -171,6 +179,8 @@ export async function deleteGalleryImage(requestedPath: string) {
   await unlink(filepath).catch(() => {
     throw notFound('图片不存在或已删除')
   })
+  invalidateMemeIndex()
+  await removePreviews(uploadRoot, filepath)
 
   return {
     path: relativePath
@@ -184,6 +194,7 @@ async function walkMediaFiles(uploadRoot: string, dir: string, visitor: (file: {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
 
   for (const entry of entries) {
+    if (dir === uploadRoot && entry.name === '.previews') continue
     const filepath = join(dir, entry.name)
     if (entry.isDirectory()) {
       await walkMediaFiles(uploadRoot, filepath, visitor)
@@ -240,4 +251,5 @@ export async function updateGalleryImages(paths: string[], changes: { inRandomPo
     return relative
   })
   await updateGalleryMetadata(normalized, changes)
+  invalidateMemeIndex()
 }

@@ -20,8 +20,8 @@ export function useSiteSeo() {
     htmlAttrs: { lang: 'zh-CN' },
     meta: [{ name: 'baidu-site-verification', content: 'codeva-BCPQzdpJg5' }],
     link: [
-      ...(settings.value.site_favicon ? [{ rel: 'icon', href: settings.value.site_favicon }] : []),
-      ...(privatePage.value ? [] : [{ rel: 'canonical', href: canonical.value }])
+      ...(settings.value.site_favicon ? [{ rel: 'icon' as const, href: settings.value.site_favicon }] : []),
+      ...(privatePage.value ? [] : [{ rel: 'canonical' as const, href: canonical.value }])
     ],
     script:
       route.path === '/'
@@ -33,6 +33,7 @@ export function useSiteSeo() {
                 '@context': 'https://schema.org',
                 '@type': 'WebSite',
                 name: name.value,
+                alternateName: settings.value.site_brand || 'DYU',
                 url: absoluteSiteUrl('/', siteUrl),
                 inLanguage: 'zh-CN'
               })

@@ -1,9 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import type { H3Event } from 'h3'
-import { getHeader } from 'h3'
 import { prisma } from '../../utils/prisma'
 import { withSerializableRetry } from '../../utils/serializable'
-import { getClientIp } from '../security/rate-limit.service'
 import { createAiQuotaBlockedError } from './errors'
 
 export const articleChatFeature = 'article-chat'
@@ -36,8 +34,8 @@ export async function getAiQuota(identity: AiIdentity, article: boolean, limit: 
   return { limit, used, remaining: limit === null ? null : Math.max(0, limit - used), resetsAt: dayWindow(now).end.toISOString() }
 }
 
-export async function withUsageLedger<T>(event: H3Event, identity: AiIdentity, feature: string, limit: number | null, work: () => Promise<T>) {
-  const data = { ...identity, feature, ip: getClientIp(event), userAgent: getHeader(event, 'user-agent') || null }
+export async function withUsageLedger<T>(_event: H3Event, identity: AiIdentity, feature: string, limit: number | null, work: () => Promise<T>) {
+  const data = { ...identity, feature }
   const request = await withSerializableRetry(async tx => {
     const blocked = limit !== null && await tx.aiUsageLog.count({
       where: usageWhere(identity, feature === articleChatFeature, new Date())

@@ -7,7 +7,7 @@
         class="semantic-input month-input"
         type="month"
         :disabled="loading"
-      />
+      >
     </div>
 
     <div v-if="error" class="summary-alert">

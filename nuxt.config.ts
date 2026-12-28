@@ -13,7 +13,7 @@ export default defineNuxtConfig({
       mode: 'out-in'
     }
   },
-  css: ['~/assets/css/main.css', '~/assets/css/site-layout.css', 'md-editor-v3/lib/style.css'],
+  css: ['~/assets/css/main.css', '~/assets/css/site-layout.css'],
   modules: [
     '@nuxt/eslint',
     '@nuxt/ui',
@@ -49,6 +49,10 @@ export default defineNuxtConfig({
   },
   routeRules: {
     '/admin/**': { ssr: false },
+    '/api/vitals': {
+      cors: false,
+      security: { requestSizeLimiter: { maxRequestSizeInBytes: 1024, maxUploadFileRequestInBytes: 1024 } }
+    },
     '/api/auth/profile': {
       cors: false,
       security: {
@@ -182,6 +186,7 @@ export default defineNuxtConfig({
     knowledgeWorkerHeartbeatIntervalMs: Number(process.env.KNOWLEDGE_WORKER_HEARTBEAT_INTERVAL_MS || 15000),
     knowledgeWorkerLeaseTimeoutMs: Number(process.env.KNOWLEDGE_WORKER_LEASE_TIMEOUT_MS || 60000),
     public: {
+      vitalsSampleRate: 0,
       siteUrl: process.env.SITE_URL || 'https://blog.ittx.cn',
       siteName: process.env.SITE_NAME || 'Jiupan Blog'
     }

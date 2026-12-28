@@ -63,7 +63,7 @@ function preparePageChange(event: MouseEvent) {
 }
 
 function scrollToListTop(trigger: Element) {
-  const main = trigger.closest('main')
+  const main = trigger.closest<HTMLElement>('[data-post-list], main')
   window.scrollTo({ top: 0, behavior: 'instant' })
   if (main) {
     if (!main.hasAttribute('tabindex')) main.tabIndex = -1

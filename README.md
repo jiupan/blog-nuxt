@@ -24,7 +24,7 @@ Jiupan Blog 是我用 Nuxt 4 搭建的个人博客，带文章编辑后台，支
 
 ## 本地运行
 
-需要 Node.js 22、npm 和 Docker Compose。以下命令在仓库根目录执行。
+需要 Node.js 22.22.3 以上的 22.x 或 24.15.0 以上的 24.x、npm 和 Docker Compose。以下命令在仓库根目录执行。
 
 ```bash
 npm ci
@@ -64,6 +64,8 @@ AI_EMBEDDING_DIMENSIONS="1536"
 
 模型地址需兼容对应的 OpenAI API。Embedding 输出需要是 1536 维，与数据库的 `vector(1536)` 一致。填好后，在后台同步文章或上传知识文件，等索引完成再到实验室试搜。检索结果也可以通过 Rerank 模型重新排序，可在同一配置页开启。
 
+新上传的知识文件默认仅管理员可检索。要允许登录读者通过搜索和问答查看片段，请在知识文件列表中选择「开放给读者」。升级前的文件保留原来的检索范围，可逐个改为「限管理员」。索引、重排和问答可能把文件片段发送给配置的模型服务。修改检索范围不会删除已有问答记录。
+
 同一项配置同时出现在环境变量和后台时，优先使用非空的环境变量。环境变量改动需要重启开发服务或重新创建应用容器。
 
 <a id="deployment"></a>
@@ -72,7 +74,19 @@ AI_EMBEDDING_DIMENSIONS="1536"
 
 仓库提供 [Dockerfile](Dockerfile) 和 [生产 Compose 配置](docker-compose.server.yml)。部署时使用 HTTPS，设置正式域名 `SITE_URL`，并持久化 PostgreSQL、图片上传目录和知识文件目录。
 
-这个站点使用 GitHub Actions 构建镜像、推送到阿里云 ACR，再由服务器拉取镜像并执行数据库迁移。所需的变量、密钥和服务器配置见 [ACR 部署手册](docs/deploy-acr.md)。更换域名时可参考 [SEO 配置](docs/seo.md)。
+这个站点使用 GitHub Actions 构建镜像、推送到阿里云 ACR，再由服务器拉取镜像并执行数据库迁移。所需的变量、密钥和服务器配置见 [ACR 部署手册](docs/deploy-acr.md)。有待执行迁移时，服务器会先校验压缩数据库备份，默认保留最近 5 份。普通推送不会新增备份。参见[自动备份与存储管理](docs/deploy-acr.md#自动备份与存储管理)。更换域名时可参考 [SEO 配置](docs/seo.md)。
+
+### 图片预览和旧数据
+
+上传目录中的原图地址保持不变。封面按需提供 360、640、960 像素宽的版本，表情角标使用 96 像素的静态预览。动态封面保留原动画。生成结果放在上传目录下的 `.previews/`，不进入图库。旧图首次访问时会自动生成缺少的尺寸，失败时回退到原图。反向代理应将 `/uploads/` 连同查询参数转发给应用，使用 CDN 时须按 `preview` 参数区分缓存。
+
+生产服务启动 1 分钟后检查预览缓存，此后每天检查一次，按最近使用时间保留 30 天，容量目标为 512 MiB。只清理可重新生成的文件。
+
+已有站点无需批量处理。若需提前生成预览，可在有项目依赖和上传目录的环境中，低峰期运行 `npm run media:previews -- ./uploads`。脚本串行处理指定目录，不连接数据库。预览会占用额外磁盘空间。
+
+### 公开接口
+
+文章列表、搜索和归档返回文章卡片数据，不再附带 Markdown 正文。关键词仍会匹配正文。需要原文的调用方请使用 `GET /api/posts/{slug}`，页面渲染可加 `?format=rendered` 省去原文。后台编辑接口保留正文。计数使用 `GET /api/post-count`。文章选择器使用 `GET /api/post-options?page=1&title=关键词`，每页 15 条，仅返回已发布文章的 ID 和标题。
 
 <a id="architecture"></a>
 
@@ -104,4 +118,4 @@ npm run build
 - [项目架构](docs/architecture.md)、[API 边界](docs/api-boundaries.md)、[Agent API](docs/agent-api.md)
 - [图库管理](docs/gallery-management.md)、[评论系统](docs/comments-handover.md)、[Twikoo 评论迁移](docs/comments-import.md)
 - [认证与限流](docs/security-policy.md)、[缓存策略](docs/content-cache-strategy.md)、[SEO](docs/seo.md)
-- [阿里云 ACR 部署](docs/deploy-acr.md)
+- [阿里云 ACR 部署](docs/deploy-acr.md)、[第三阶段变更、验证与回退](docs/phase-3.md)

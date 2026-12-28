@@ -27,7 +27,7 @@
         <div v-else-if="filteredImages.length" class="gallery-picker-grid">
           <button v-for="image in filteredImages" :key="image.path" type="button" class="gallery-picker-card" @click="$emit('select', image)">
             <span class="gallery-picker-thumb" :class="{ 'is-meme': image.collection === 'memes' }">
-              <img :src="image.url" :alt="image.name" loading="lazy" />
+              <img :src="image.url" :alt="image.name" loading="lazy" >
             </span>
             <span class="gallery-picker-info">
               <strong :title="image.name">{{ image.name }}</strong>

@@ -2,7 +2,7 @@
   <div class="collection-page">
     <section class="collection-shell">
       <div class="collection-layout">
-        <main class="collection-main">
+        <div data-post-list class="collection-main">
           <header class="collection-heading" data-page-enter="0">
             <div class="collection-kicker">
               <UIcon :name="kind === 'category' ? currentTaxonomy?.icon || 'i-lucide-folder' : 'i-lucide-tag'" class="size-4" />
@@ -40,7 +40,7 @@
 
             <SeoPagination v-if="!listError" :page="currentPage" :total="totalPages" :page-to="pageTo" />
           </div>
-        </main>
+        </div>
 
         <PublicSidebar
           class="collection-sidebar"
@@ -99,13 +99,14 @@ if (taxonomyError) throw taxonomyError
 if (!currentTaxonomy.value) {
   throw createError({ statusCode: 404, message: '分类或标签不存在', fatal: true })
 }
+if (import.meta.server && listError.value) throw publicPageError(listError.value)
 assertPublicPageExists(data.value?.data)
 
 const kindLabel = computed(() => props.kind === 'category' ? '文章分类' : '文章标签')
 const siteName = computed(() => siteSettings.value.site_title || config.public.siteName || 'Jiupan Blog')
 
-useSeoMeta({
-  title: () => `${currentTaxonomy.value?.name || props.slug} - ${props.kind === 'category' ? '分类' : '标签'} - ${siteName.value}`,
+usePageSeo({
+  title: () => `${currentTaxonomy.value?.name || props.slug} - ${props.kind === 'category' ? '分类' : '标签'}${currentPage.value > 1 ? ` · 第 ${currentPage.value} 页` : ''} - ${siteName.value}`,
   description: () => `浏览${siteName.value}中${props.kind === 'category' ? '分类' : '标签'}“${currentTaxonomy.value?.name || props.slug}”下的文章。`
 })
 

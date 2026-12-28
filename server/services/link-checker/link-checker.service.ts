@@ -104,7 +104,8 @@ async function checkLink(link: ExtractedExternalLink): Promise<LinkCheckItem> {
       finalUrl: response.redirected ? response.url : undefined,
       checkedAt
     }
-  } catch (error: any) {
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : null
     return {
       ...link,
       status: error?.name === 'AbortError' ? 'TIMEOUT' : 'UNKNOWN',

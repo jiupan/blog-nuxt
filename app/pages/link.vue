@@ -127,6 +127,7 @@ import { isBookmarkSpotlight } from '~~/types/dto/bookmark'
 import type { PublicBookmark, PublicBookmarksPayload } from '~~/types/dto/bookmark'
 
 const { data, error, status, refresh } = await useFetch<ApiResult<PublicBookmarksPayload>>('/api/bookmarks')
+if (import.meta.server && error.value) throw publicPageError(error.value)
 const page = computed(() => data.value?.data)
 const title = computed(() => page.value?.settings.title || '发现值得收藏的网站。')
 const items = computed(() => page.value?.items ?? [])
@@ -220,7 +221,7 @@ function mailLink(subject: string, lines: string[]) {
   return `mailto:${contactEmail.value}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\r\n'))}`
 }
 
-useSeoMeta({
+usePageSeo({
   title: () => `网站导航 · ${title.value}`,
   description: () => page.value?.settings.intro.replace(/\s+/g, ' ').trim() || '收录值得访问的网站、在线工具和文章。'
 })

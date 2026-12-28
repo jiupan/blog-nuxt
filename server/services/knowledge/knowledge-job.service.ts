@@ -11,9 +11,21 @@ export type KnowledgeJobTarget = {
   totalItems?: number
 }
 
-export async function enqueueKnowledgeJob(target: KnowledgeJobTarget) {
+// Execute in the same transaction as disabling the target. A late heartbeat,
+// completion or retry can no longer claim ownership of the finished job.
+export function finishDisabledJobs(target: { postId: number } | { knowledgeFileId: number }) {
+  return prisma.knowledgeSyncJob.updateMany({
+    where: { ...target, status: { in: ['PENDING', 'RUNNING'] } },
+    data: {
+      status: 'COMPLETED', error: '已跳过，索引已停用', finishedAt: new Date(),
+      activeKey: null, lockedBy: null, lockedAt: null, heartbeatAt: null
+    }
+  })
+}
+
+export async function enqueueKnowledgeJob(target: KnowledgeJobTarget, db: Prisma.TransactionClient = prisma) {
   const activeKey = buildActiveKey(target)
-  const active = await prisma.knowledgeSyncJob.findFirst({
+  const active = await db.knowledgeSyncJob.findFirst({
     where: {
       type: target.type,
       status: { in: ['PENDING', 'RUNNING'] },
@@ -25,7 +37,7 @@ export async function enqueueKnowledgeJob(target: KnowledgeJobTarget) {
   if (active) return { job: active, alreadyRunning: true }
 
   try {
-    const job = await prisma.knowledgeSyncJob.create({
+    const job = await db.knowledgeSyncJob.create({
       data: {
         type: target.type,
         status: 'PENDING',
@@ -39,8 +51,8 @@ export async function enqueueKnowledgeJob(target: KnowledgeJobTarget) {
     })
     return { job, alreadyRunning: false }
   } catch (error) {
-    if (!isUniqueConstraintError(error)) throw error
-    const job = await prisma.knowledgeSyncJob.findFirst({
+    if (db !== prisma || !isUniqueConstraintError(error)) throw error
+    const job = await db.knowledgeSyncJob.findFirst({
       where: { activeKey, status: { in: ['PENDING', 'RUNNING'] } },
       orderBy: { createdAt: 'desc' }
     })
@@ -198,13 +210,13 @@ async function markTargetFailure(job: KnowledgeSyncJob, message: string, final: 
   const operations: Prisma.PrismaPromise<unknown>[] = []
   if (job.postId) {
     operations.push(prisma.knowledgeDocument.updateMany({
-      where: { postId: job.postId },
+      where: { postId: job.postId, enabled: true },
       data: { status, lastError: message }
     }))
   }
   if (job.knowledgeFileId) {
     operations.push(prisma.knowledgeFile.updateMany({
-      where: { id: job.knowledgeFileId },
+      where: { id: job.knowledgeFileId, enabled: true },
       data: { status, lastError: message }
     }))
   }

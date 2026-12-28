@@ -8,7 +8,7 @@ import { embedTexts, resolveEmbeddingConfig } from '../embeddings/embedding.serv
 import { chunkKnowledgeFile } from './file-chunker.service'
 import { replaceKnowledgeFileChunks } from './file-chunk.repository'
 import { parseKnowledgeFile } from './file-parser.service'
-import { enqueueKnowledgeJob } from '../knowledge/knowledge-job.service'
+import { enqueueKnowledgeJob, finishDisabledJobs } from '../knowledge/knowledge-job.service'
 
 const maxFileSize = 10 * 1024 * 1024
 const maxExtractedCharacters = 2_000_000
@@ -41,14 +41,17 @@ export async function createKnowledgeFile(input: KnowledgeFileUpload) {
   const filepath = join(root, storedName)
   await writeFile(filepath, input.data, { mode: 0o600, flag: 'wx' })
   try {
-    const file = await prisma.knowledgeFile.create({
-      data: {
-        name: originalName.replace(/\.[^.]+$/, '').slice(0, 200), originalName, storedName,
-        mimeType: canonicalMime(extension), extension, size: input.data.length, fileHash
-      }
+    return await prisma.$transaction(async tx => {
+      const file = await tx.knowledgeFile.create({
+        data: {
+          name: originalName.replace(/\.[^.]+$/, '').slice(0, 200), originalName, storedName,
+          mimeType: canonicalMime(extension), extension, size: input.data.length, fileHash,
+          readerVisible: false
+        }
+      })
+      await enqueueKnowledgeJob({ type: 'FILE_SYNC', knowledgeFileId: file.id }, tx)
+      return file
     })
-    await queueKnowledgeFileSync(file.id)
-    return file
   } catch (error) {
     await rm(filepath, { force: true }).catch(() => undefined)
     throw error
@@ -61,7 +64,7 @@ export async function listKnowledgeFiles(input: z.infer<typeof knowledgeFileList
     ...(input.status ? { status: input.status } : {})
   }
   const [items, total] = await Promise.all([
-    prisma.knowledgeFile.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (input.page - 1) * input.pageSize, take: input.pageSize }),
+    prisma.knowledgeFile.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (input.page - 1) * input.pageSize, take: input.pageSize }),
     prisma.knowledgeFile.count({ where })
   ])
   return { items, total, page: input.page, pageSize: input.pageSize }
@@ -76,18 +79,26 @@ export async function getKnowledgeFile(id: number) {
   return file
 }
 
+export async function setKnowledgeFileVisibility(id: number, readerVisible: boolean) {
+  await requireKnowledgeFile(id)
+  return prisma.knowledgeFile.update({ where: { id }, data: { readerVisible } })
+}
+
 export async function setKnowledgeFileEnabled(id: number, enabled: boolean) {
   await requireKnowledgeFile(id)
   if (!enabled) {
     await prisma.$transaction([
-      prisma.knowledgeFileChunk.deleteMany({ where: { knowledgeFileId: id } }),
-      prisma.knowledgeFile.update({ where: { id }, data: { enabled: false, status: 'DISABLED', chunkCount: 0, tokenCount: 0, lastError: null } })
+      prisma.knowledgeFile.update({ where: { id }, data: { enabled: false, status: 'DISABLED', chunkCount: 0, tokenCount: 0, lastError: null } }),
+      finishDisabledJobs({ knowledgeFileId: id }),
+      prisma.knowledgeFileChunk.deleteMany({ where: { knowledgeFileId: id } })
     ])
     return prisma.knowledgeFile.findUnique({ where: { id } })
   }
-  const updated = await prisma.knowledgeFile.update({ where: { id }, data: { enabled: true, status: 'PENDING', lastError: null } })
-  await queueKnowledgeFileSync(id)
-  return updated
+  return prisma.$transaction(async tx => {
+    const updated = await tx.knowledgeFile.update({ where: { id }, data: { enabled: true, status: 'PENDING', lastError: null } })
+    await enqueueKnowledgeJob({ type: 'FILE_SYNC', knowledgeFileId: id }, tx)
+    return updated
+  })
 }
 
 export async function deleteKnowledgeFile(id: number) {
@@ -105,7 +116,10 @@ export async function queueKnowledgeFileSync(id: number) {
 export async function syncKnowledgeFileContent(id: number) {
   const file = await requireKnowledgeFile(id)
   if (!file.enabled) throw badRequest('知识文件已停用')
-  await prisma.knowledgeFile.update({ where: { id }, data: { status: 'SYNCING', lastError: null } })
+  const started = await prisma.knowledgeFile.updateMany({
+    where: { id, enabled: true }, data: { status: 'SYNCING', lastError: null }
+  })
+  if (!started.count) return
   const buffer = await readFile(resolvePrivateFilePath(file.storedName))
   const sections = await parseKnowledgeFile(buffer, file.extension)
   const extractedLength = sections.reduce((sum, item) => sum + item.content.length, 0)
@@ -119,11 +133,15 @@ export async function syncKnowledgeFileContent(id: number) {
     const result = await embedTexts(chunks.slice(offset, offset + batchSize).map((chunk) => chunk.embeddingText))
     embeddings.push(...result.embeddings)
   }
-  await replaceKnowledgeFileChunks(id, file.name, chunks, embeddings, config.model, config.dimensions)
   const tokenCount = chunks.reduce((sum, chunk) => sum + chunk.tokenCount, 0)
-  return prisma.knowledgeFile.update({
-    where: { id },
-    data: { status: 'SYNCED', chunkCount: chunks.length, tokenCount, embeddingModel: config.model, embeddingDim: config.dimensions, lastIndexedAt: new Date(), lastError: null }
+  await prisma.$transaction(async tx => {
+    const committed = await tx.knowledgeFile.updateMany({
+      where: { id, enabled: true, status: 'SYNCING' },
+      data: { status: 'SYNCED', chunkCount: chunks.length, tokenCount, embeddingModel: config.model, embeddingDim: config.dimensions, lastIndexedAt: new Date(), lastError: null }
+    })
+    if (committed.count) {
+      await replaceKnowledgeFileChunks(tx, id, file.name, chunks, embeddings, config.model, config.dimensions)
+    }
   })
 }
 

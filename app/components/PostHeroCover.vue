@@ -8,7 +8,7 @@
     @pointercancel="resetCover"
   >
     <div class="post-cover-card" :style="{ background }">
-      <img v-if="src && !failed" :src="src" :alt="title" decoding="async" fetchpriority="high" draggable="false" @error="failed = true">
+      <img v-if="src && !failed" :src="src" :srcset="coverSrcset(src)" sizes="(max-width: 768px) 90vw, 520px" :alt="title" decoding="async" fetchpriority="high" draggable="false" @error="failed = true">
       <div v-else class="cover-fallback">
         <span>{{ fallback }}</span>
         <strong>{{ label }}</strong>
@@ -18,6 +18,7 @@
 </template>
 
 <script setup lang="ts">
+import { coverSrcset } from '~/utils/responsive-image'
 const props = defineProps<{
   src?: string | null
   title: string

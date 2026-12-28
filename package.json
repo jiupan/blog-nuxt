@@ -17,6 +17,7 @@
     "prisma:studio": "prisma studio",
     "playwright:install": "playwright install --with-deps chromium",
     "db:seed": "tsx prisma/seed.ts",
+    "media:previews": "tsx scripts/warm-previews.ts",
     "comments:import": "tsx scripts/import-twikoo-comments.ts",
     "comments:fixture": "tsx scripts/make-comment-fixture.ts"
   },
@@ -24,29 +25,31 @@
     "@fontsource-variable/noto-sans-sc": "^5.3.0",
     "@lucide/vue": "1.22.0",
     "@napi-rs/canvas": "0.1.80",
-    "@nuxt/image": "2.0.0",
-    "@nuxt/ui": "4.9.0",
+    "@nuxt/image": "2.2.1",
+    "@nuxt/ui": "4.10.0",
     "@nuxtjs/sitemap": "8.2.2",
     "@prisma/client": "^6.19.3",
     "argon2": "0.43.1",
     "decode-ico": "0.4.1",
     "github-slugger": "2.0.0",
-    "htmlparser2": "10.1.0",
+    "h3": "1.15.11",
+    "htmlparser2": "12.0.0",
     "ipaddr.js": "2.5.0",
     "katex": "0.19.1",
-    "mammoth": "^1.11.0",
-    "markdown-it": "14.2.0",
-    "md-editor-v3": "6.5.3",
-    "nuxt": "4.4.8",
+    "mammoth": "^1.12.3",
+    "markdown-it": "14.4.1",
+    "md-editor-v3": "6.5.6",
+    "nuxt": "4.7.1",
     "nuxt-auth-utils": "0.5.29",
     "nuxt-security": "^2.5.0",
     "pdf-parse": "^2.4.5",
     "playwright": "1.61.0",
-    "sanitize-html": "2.17.5",
-    "sharp": "0.34.5",
+    "sanitize-html": "2.19.0",
+    "sharp": "0.35.6",
     "shiki": "4.3.0",
     "sortablejs": "1.15.7",
-    "zod": "4.4.3"
+    "web-vitals": "5.3.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@iconify-json/lucide": "^1.2.116",
@@ -54,7 +57,7 @@
     "@nuxt/eslint": "^1.16.0",
     "@types/markdown-it": "14.1.2",
     "@types/node": "26.0.1",
-    "@types/sanitize-html": "2.16.1",
+    "@types/sanitize-html": "2.16.2",
     "@types/sortablejs": "1.15.9",
     "@vitejs/plugin-vue": "6.0.7",
     "eslint": "^10.6.0",
@@ -67,5 +70,26 @@
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.3",
+      "effect": "3.22.6"
+    },
+    "unhead": {
+      "parse5": "8.1.1"
+    },
+    "readdir-glob": {
+      "minimatch": "11.0.28"
+    },
+    "fontless": {
+      "esbuild": "0.28.2"
+    },
+    "@mapbox/node-pre-gyp": {
+      "tar": "8.2.2"
+    }
+  },
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   }
 }

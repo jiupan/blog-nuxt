@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   await requireAdmin(event)
   const body = parseRequest(schema, await readBody(event))
   const startedAt = performance.now()
-  const results = await searchPostChunks({ query: body.query, limit: body.topK })
+  const results = await searchPostChunks({ includePrivateFiles: true, query: body.query, limit: body.topK })
   const retrievalMs = Math.round(performance.now() - startedAt)
   const answerStartedAt = performance.now()
   const settings = body.generateAnswer ? await getKnowledgeRuntimeSettings() : null

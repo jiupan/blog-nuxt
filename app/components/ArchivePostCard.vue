@@ -1,5 +1,5 @@
 <template>
-  <article class="archive-item" :class="{ 'renders-offscreen': renderOffscreen }">
+  <article class="archive-item" :class="{ 'renders-offscreen': renderOffscreen, 'home-card': homeCard }">
     <span
       class="archive-thumb"
       :class="{ 'is-loading': post.cover && !coverLoaded && !coverFailed }"
@@ -7,12 +7,20 @@
       <PostCoverImage
         v-if="post.cover && !coverFailed"
         :src="post.cover"
+        :sizes="homeCard ? '(max-width: 768px) calc(100vw - 40px), 176px' : '(max-width: 640px) 104px, 176px'"
         :alt="post.title"
         @load="coverLoaded = true"
         @error="coverFailed = true"
       />
+      <span v-if="badge && post.cover && !coverFailed" class="mobile-badge" aria-hidden="true">
+        <img :src="badge" alt="" loading="lazy" decoding="async">
+      </span>
     </span>
     <div class="archive-copy">
+      <div v-if="homeCard" class="mobile-category">
+        <span>{{ post.category?.name || '未分类' }}</span>
+        <span v-if="latest">最新</span>
+      </div>
       <span v-if="post.isPinned" class="archive-pinned">
         <PinIcon aria-hidden="true" />
         置顶
@@ -63,6 +71,9 @@ import {
 const props = defineProps<{
   post: PostSummary
   renderOffscreen?: boolean
+  homeCard?: boolean
+  badge?: string
+  latest?: boolean
 }>()
 
 const coverLoaded = ref(false)
@@ -72,11 +83,7 @@ const visibleTags = computed(() => props.post.tags?.slice(0, 3) || [])
 const tagPath = (slug: string) => `/tags/${encodeURIComponent(slug)}`
 const formattedDate = computed(() => {
   if (!props.post.publishedAt) return '未设置'
-  const date = new Date(props.post.publishedAt)
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}年${month}月${day}日`
+  return formatArchiveDate(props.post.publishedAt)
 })
 const formattedViews = computed(() => {
   const views = props.post.viewCount || 0
@@ -121,6 +128,8 @@ watch(() => props.post.cover, () => {
 .archive-item.renders-offscreen { content-visibility: visible; }
 
 .archive-thumb {
+  /* Let the stretched title link receive clicks across the entire cover. */
+  pointer-events: none;
   position: relative;
   display: grid;
   flex: 0 0 176px;
@@ -143,7 +152,7 @@ watch(() => props.post.cover, () => {
   animation: cover-placeholder-shimmer 1.4s ease-in-out infinite;
 }
 
-.archive-thumb img {
+.archive-thumb > img {
   position: absolute;
   z-index: 2;
   inset: 0;
@@ -153,8 +162,8 @@ watch(() => props.post.cover, () => {
   transition: transform 420ms ease, var(--post-cover-fade);
 }
 
-.archive-item:hover .archive-thumb img,
-.archive-item:focus-within .archive-thumb img { transform: scale(1.025); }
+.archive-item:hover .archive-thumb > img,
+.archive-item:focus-within .archive-thumb > img { transform: scale(1.025); }
 
 @keyframes cover-placeholder-shimmer {
   to { transform: translateX(100%); }
@@ -363,5 +372,45 @@ watch(() => props.post.cover, () => {
     -webkit-line-clamp: 2;
     white-space: normal;
   }
+}
+.mobile-badge, .mobile-category { display: none; }
+@media (max-width: 768px) {
+  .archive-item.home-card {
+    display: block;
+    padding: 0;
+    border-radius: 8px;
+    box-shadow: 0 14px 34px rgb(42 59 91 / 7%);
+  }
+  .home-card .archive-thumb { width: 100%; height: 170px; border-radius: 0; box-shadow: none; }
+  .home-card .archive-copy { padding: 18px; }
+  .home-card .archive-copy h2 { display: block; white-space: normal; font-size: 18px; line-height: 1.45; }
+  .home-card .archive-summary { font-size: 14px; margin-top: 8px; }
+  .home-card .archive-summary-text { display: inline; }
+  .home-card :is(.archive-category-link, .archive-category-empty, .archive-summary-separator, .archive-arrow) { display: none; }
+  .home-card .archive-footer { margin-top: 14px; }
+  .home-card .archive-tags, .home-card .archive-meta { font-size: 12px; }
+  .home-card .mobile-category {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 8px;
+    color: var(--theme-text-muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .mobile-badge {
+    display: grid;
+    position: absolute;
+    z-index: 2;
+    right: 12px;
+    bottom: 12px;
+    width: 42px;
+    height: 42px;
+    border: 3px solid rgb(255 255 255 / 55%);
+    background: rgb(255 255 255 / 75%);
+    border-radius: 12px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .mobile-badge img { width: 100%; height: 100%; object-fit: contain; }
 }
 </style>

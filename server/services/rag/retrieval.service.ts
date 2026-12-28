@@ -11,6 +11,7 @@ import {
 
 export type RagSearchOptions = {
   query: string
+  includePrivateFiles?: boolean
   postId?: number
   categoryId?: number
   tagId?: number
@@ -41,11 +42,12 @@ export async function searchPostChunks(options: RagSearchOptions): Promise<RagSe
   const { config, embedding } = await embedText(buildQueryEmbeddingText(query))
   if (!embedding) return []
 
+  const postsOnly = options.postId || options.tagId || options.categoryId
   const [vectorRows, keywordRows, fileVectorRows, fileKeywordRows] = await Promise.all([
     vectorSearchPostChunks(embedding, config.model, config.dimensions, options),
     keywordSearchPostChunks(query, config.model, config.dimensions, options),
-    options.postId ? Promise.resolve([]) : vectorSearchKnowledgeFileChunks(embedding, config.model, config.dimensions),
-    options.postId ? Promise.resolve([]) : keywordSearchKnowledgeFileChunks(query, config.model, config.dimensions)
+    postsOnly ? Promise.resolve([]) : vectorSearchKnowledgeFileChunks(embedding, config.model, config.dimensions, options.includePrivateFiles),
+    postsOnly ? Promise.resolve([]) : keywordSearchKnowledgeFileChunks(query, config.model, config.dimensions, options.includePrivateFiles)
   ])
   const fused = fuseResults(vectorRows, keywordRows, fileVectorRows, fileKeywordRows)
   const reranked = await rerankSearchResults(query, fused)

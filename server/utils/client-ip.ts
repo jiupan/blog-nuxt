@@ -2,6 +2,8 @@ import { createHmac } from 'node:crypto'
 import { BlockList, isIP } from 'node:net'
 import { getHeader, getRequestIP, type H3Event } from 'h3'
 
+let warnedForwarding = false
+
 /**
  * 可信客户端 IP。
  *
@@ -26,7 +28,13 @@ export function getTrustedClientIp(
     }
   }
   const isTrusted = (ip: string) => Boolean(isIP(ip)) && trusted.check(ip, isIP(ip) === 4 ? 'ipv4' : 'ipv6')
-  if (!peer || !isTrusted(peer)) return peer || null
+  if (!peer || !isTrusted(peer)) {
+    if (!warnedForwarding && process.env.NODE_ENV === 'production' && getHeader(event, 'x-real-ip')) {
+      warnedForwarding = true
+      console.warn('Ignored X-Real-IP from an untrusted peer. Verify the reverse proxy and NUXT_COMMENT_TRUSTED_PROXIES.')
+    }
+    return peer || null
+  }
 
   const realIp = getHeader(event, 'x-real-ip')?.trim()
   if (realIp && isIP(normalizeIp(realIp))) {

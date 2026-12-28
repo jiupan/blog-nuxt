@@ -11,7 +11,7 @@ const props = withDefaults(defineProps<{
   seed?: string | number
   size?: number
   fallbackIcon?: string
-}>(), { seed: '', size: 36, fallbackIcon: 'i-lucide-user-round' })
+}>(), { src: null, seed: '', size: 36, fallbackIcon: 'i-lucide-user-round' })
 const failedSource = ref<string | null | undefined>()
 const hues = [205, 248, 159, 21, 323, 47]
 const hue = computed(() => {

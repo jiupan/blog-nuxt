@@ -47,6 +47,7 @@ export type KnowledgeFileItem = {
   id: number
   name: string
   originalName: string
+  readerVisible: boolean
   mimeType: string
   extension: string
   size: number

@@ -2,7 +2,7 @@
   <div class="archive-page">
     <section class="archive-shell">
       <div class="archive-layout">
-        <main class="archive-main">
+        <div data-post-list class="archive-main">
           <section class="archive-filters" aria-labelledby="archive-heading" data-page-enter="0">
             <header class="archive-filter-heading">
               <h1 id="archive-heading">文章归档</h1>
@@ -60,7 +60,7 @@
           <div :inert="listPending" :class="{ 'archive-pagination-loading': showListSkeleton }">
             <SeoPagination v-if="!listError" :page="currentPage" :total="totalPages" :page-to="pageTo" />
           </div>
-        </main>
+        </div>
 
         <PublicSidebar
           class="archive-sidebar"
@@ -107,6 +107,7 @@ const [{ data, status: listStatus, error: listError, refresh: refreshArchive }, 
   useFetch<ApiResult<PublicPostListPayload>>('/api/posts', { query: { page: 1, pageSize: 4 } })
 ])
 
+if (import.meta.server && listError.value) throw publicPageError(listError.value)
 assertPublicPageExists(data.value?.data)
 
 const siteName = computed(() => siteSettings.value.site_title || config.public.siteName || 'Jiupan Blog')
@@ -162,7 +163,7 @@ const hotPosts = computed(() => {
   return sidebarPostData.value?.data.items || []
 })
 
-useSeoMeta({
+usePageSeo({
   title: () => `文章归档${currentPage.value > 1 ? ` · 第 ${currentPage.value} 页` : ''} - ${siteName.value}`,
   description: () => `按时间和分类浏览 ${siteName.value} 的文章。`
 })

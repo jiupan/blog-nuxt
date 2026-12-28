@@ -1,6 +1,6 @@
 import { PostStatus, Prisma } from '@prisma/client'
 import { z } from 'zod'
-import { renderMarkdown } from '~~/server/utils/markdown'
+import { renderPostMarkdown } from './post-render'
 import { prisma } from '~~/server/utils/prisma'
 import { normalizePostSlug } from '~~/server/utils/slug'
 import { notFound } from '~~/server/utils/api-error'
@@ -15,9 +15,38 @@ const postInclude = {
 } satisfies Prisma.PostInclude
 const adminPostInclude = { ...postInclude, knowledgeDocument: true } satisfies Prisma.PostInclude
 
-type PostWithTaxonomy = Prisma.PostGetPayload<{ include: typeof postInclude }>
-type PostWithFlatTags = Omit<PostWithTaxonomy, 'tags'> & {
-  tags: Array<PostWithTaxonomy['tags'][number]['tag']>
+const cardSelect = {
+  id: true, title: true, slug: true, cover: true, summary: true,
+  publishedAt: true, createdAt: true, isPinned: true, pinnedAt: true, viewCount: true,
+  categoryId: true, category: { select: { id: true, name: true, slug: true } },
+  tags: { select: { tag: { select: { id: true, name: true, slug: true } } } }
+} satisfies Prisma.PostSelect
+
+export const postOptionsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
+  title: z.string().trim().max(200).default(''),
+  id: z.coerce.number().int().positive().optional()
+})
+
+export async function listPostOptions({ page, title, id }: z.infer<typeof postOptionsQuerySchema>) {
+  const pageSize = 15
+  const where = buildPublishedPostWhere({
+    ...(id ? { id } : {}),
+    ...(title ? { title: { contains: title, mode: 'insensitive' } } : {})
+  })
+  const [items, total] = await Promise.all([
+    prisma.post.findMany({
+      where, select: { id: true, title: true },
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * pageSize, take: pageSize
+    }),
+    prisma.post.count({ where })
+  ])
+  return { items, page, pageSize, total }
+}
+
+export function countPublicPosts() {
+  return prisma.post.count({ where: buildPublishedPostWhere() })
 }
 
 export const publicPostListQuerySchema = z.object({
@@ -54,9 +83,26 @@ export type AdminPostListQuery = z.infer<typeof adminPostListQuerySchema>
 export const publicPostDefaultOrder: Prisma.PostOrderByWithRelationInput[] = [
   { isPinned: 'desc' },
   { pinnedAt: { sort: 'desc', nulls: 'last' } },
-  { createdAt: 'desc' },
+  { publishedAt: { sort: 'desc', nulls: 'last' } },
   { id: 'desc' }
 ]
+
+async function listPublicCards(
+  where: Prisma.PostWhereInput,
+  { page, pageSize, keyword }: PublicPostListQuery | PublicArchiveQuery,
+  orderBy = publicPostDefaultOrder
+) {
+  const rows = prisma.post.findMany({
+    where, select: cardSelect, orderBy, skip: (page - 1) * pageSize, take: pageSize
+  })
+  // A short first page already gives the exact count. Avoid a second content or tag scan.
+  if (page === 1 && (keyword.trim() || where.tags || where.category)) {
+    const items = await rows
+    const total = items.length < pageSize ? items.length : await prisma.post.count({ where })
+    return [items, total] as const
+  }
+  return Promise.all([rows, prisma.post.count({ where })])
+}
 
 export async function listPublicPosts(query: PublicPostListQuery) {
   const page = query.page
@@ -69,18 +115,9 @@ export async function listPublicPosts(query: PublicPostListQuery) {
     ...(tag ? { tags: { some: { tag: { slug: tag } } } } : {})
   })
 
-  const [items, total] = await Promise.all([
-    prisma.post.findMany({
-      where,
-      include: postInclude,
-      orderBy: query.sort === 'popular'
-        ? [{ viewCount: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }]
-        : publicPostDefaultOrder,
-      skip: (page - 1) * pageSize,
-      take: pageSize
-    }),
-    prisma.post.count({ where })
-  ])
+  const [items, total] = await listPublicCards(where, query, query.sort === 'popular'
+    ? [{ viewCount: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }]
+    : publicPostDefaultOrder)
 
   return {
     items: items.map(mapPostTags),
@@ -100,28 +137,16 @@ export async function listPublicArchive(query: PublicArchiveQuery) {
 
   if (query.year !== undefined) {
     where.publishedAt = {
-      gte: new Date(Date.UTC(query.year, 0, 1)),
-      lt: new Date(Date.UTC(query.year + 1, 0, 1)),
+      gte: new Date(Date.UTC(query.year, 0, 1, -8)),
+      lt: new Date(Date.UTC(query.year + 1, 0, 1, -8)),
       lte: now
     }
   }
 
-  const [items, total, yearRows] = await Promise.all([
-    prisma.post.findMany({
-      where,
-      include: postInclude,
-      orderBy: [
-        { isPinned: 'desc' },
-        { pinnedAt: { sort: 'desc', nulls: 'last' } },
-        { publishedAt: { sort: 'desc', nulls: 'last' } },
-        { id: 'desc' }
-      ],
-      skip: (query.page - 1) * query.pageSize,
-      take: query.pageSize
-    }),
-    prisma.post.count({ where }),
+  const [[items, total], yearRows] = await Promise.all([
+    listPublicCards(where, query),
     prisma.$queryRaw<Array<{ year: number }>>(Prisma.sql`
-      SELECT DISTINCT EXTRACT(YEAR FROM "publishedAt")::int AS "year"
+      SELECT DISTINCT EXTRACT(YEAR FROM "publishedAt" + INTERVAL '8 hours')::int AS "year"
       FROM "Post"
       WHERE "status" = ${PostStatus.PUBLISHED}::"PostStatus"
         AND "publishedAt" IS NOT NULL
@@ -157,21 +182,19 @@ export async function getPublicPostDetail(rawSlug: string) {
   const post = await prisma.post.findFirst({
     where: buildPublishedPostWhere({ slug }, now),
     include: postInclude
+  }) ?? await prisma.post.findFirst({
+    where: buildPublishedPostWhere({ slugRecords: { some: { slug } } }, now),
+    include: postInclude
   })
 
   if (!post) {
     throw notFound('文章不存在')
   }
 
-  // Update the counter atomically without changing Prisma's updatedAt.
-  await prisma.$executeRaw`
-    UPDATE "Post" SET "viewCount" = "viewCount" + 1 WHERE "id" = ${post.id}
-  `
-
   const [previous, next, rendered, relations] = await Promise.all([
     findAdjacentPublicPost(post, 'previous', now),
     findAdjacentPublicPost(post, 'next', now),
-    renderMarkdown(post.content),
+    renderPostMarkdown(post.content),
     getPostRelations(post.id)
   ])
 
@@ -272,24 +295,25 @@ export async function getAdminPostDetail(id: number) {
 }
 
 function findAdjacentPublicPost(
-  post: { id: number, createdAt: Date },
+  post: { id: number, publishedAt: Date | null },
   direction: 'previous' | 'next',
   now: Date
 ) {
+  if (!post.publishedAt) return null
   const isPrevious = direction === 'previous'
 
   return prisma.post.findFirst({
     where: buildPublishedPostWhere({
       OR: [
-        { createdAt: isPrevious ? { gt: post.createdAt } : { lt: post.createdAt } },
+        { publishedAt: isPrevious ? { gt: post.publishedAt } : { lt: post.publishedAt } },
         {
-          createdAt: post.createdAt,
+          publishedAt: post.publishedAt,
           id: isPrevious ? { gt: post.id } : { lt: post.id }
         }
       ]
     }, now),
     orderBy: [
-      { createdAt: isPrevious ? 'asc' : 'desc' },
+      { publishedAt: isPrevious ? 'asc' : 'desc' },
       { id: isPrevious ? 'asc' : 'desc' }
     ],
     select: { title: true, slug: true }
@@ -321,7 +345,9 @@ function resolveAdminPostOrderBy(sort: string): Prisma.PostOrderByWithRelationIn
   }
 }
 
-function mapPostTags<T extends PostWithTaxonomy>(post: T): Omit<T, 'tags'> & { tags: PostWithFlatTags['tags'] } {
+type TaggedPost = { tags: { tag: { id: number, name: string, slug: string } }[] }
+
+function mapPostTags<T extends TaggedPost>(post: T): Omit<T, 'tags'> & { tags: Array<T['tags'][number]['tag']> } {
   return {
     ...post,
     tags: post.tags.map((item) => item.tag)

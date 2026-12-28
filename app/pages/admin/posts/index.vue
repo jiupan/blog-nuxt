@@ -687,7 +687,7 @@ async function batchSetStatus(status: PostStatus) {
     toast.add({ title: '批量操作完成', color: 'success' })
     clearSelection()
     await refreshAll()
-  } catch (error: any) {
+  } catch (error: unknown) {
     toast.add({ title: '批量操作失败', description: getApiErrorMessage(error), color: 'error' })
   } finally {
     batching.value = false
@@ -701,7 +701,7 @@ async function deletePost(post: AdminPostListItem) {
     await $fetch(`/api/admin/posts/${post.id}`, { method: 'DELETE' })
     toast.add({ title: '文章已删除', color: 'success' })
     await refreshAll()
-  } catch (error: any) {
+  } catch (error: unknown) {
     toast.add({ title: '删除失败', description: getApiErrorMessage(error), color: 'error' })
   } finally {
     deletingId.value = null
@@ -710,20 +710,8 @@ async function deletePost(post: AdminPostListItem) {
 
 async function updatePostStatus(post: AdminPostListItem, status: PostStatus) {
   await $fetch(`/api/admin/posts/${post.id}`, {
-    method: 'PUT',
-    body: {
-      title: post.title,
-      slug: post.slug,
-      summary: post.summary || '',
-      content: post.content,
-      cover: post.cover || '',
-      categoryId: post.categoryId || null,
-      tagIds: post.tags.map((tag) => tag.id),
-      status,
-      isPinned: post.isPinned || false,
-      seoTitle: post.seoTitle || '',
-      seoDescription: post.seoDescription || ''
-    }
+    method: 'PATCH',
+    body: { status, expectedUpdatedAt: new Date(post.updatedAt).toISOString() }
   })
 }
 
@@ -731,24 +719,12 @@ async function togglePinned(post: AdminPostListItem) {
   pinningId.value = post.id
   try {
     await $fetch(`/api/admin/posts/${post.id}`, {
-      method: 'PUT',
-      body: {
-        title: post.title,
-        slug: post.slug,
-        summary: post.summary || '',
-        content: post.content,
-        cover: post.cover || '',
-        categoryId: post.categoryId || null,
-        tagIds: post.tags.map((tag) => tag.id),
-        status: post.status,
-        isPinned: !post.isPinned,
-        seoTitle: post.seoTitle || '',
-        seoDescription: post.seoDescription || ''
-      }
+      method: 'PATCH',
+      body: { isPinned: !post.isPinned, expectedUpdatedAt: new Date(post.updatedAt).toISOString() }
     })
     toast.add({ title: post.isPinned ? '已取消置顶' : '文章已置顶', color: 'success' })
     await refreshAll()
-  } catch (error: any) {
+  } catch (error: unknown) {
     toast.add({ title: '置顶操作失败', description: getApiErrorMessage(error), color: 'error' })
   } finally {
     pinningId.value = null
@@ -783,6 +759,7 @@ async function refreshAll() {
 function formatDate(value?: string | Date | null) {
   if (!value) return ''
   return new Date(value).toLocaleDateString('zh-CN', {
+    timeZone: postTimeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'

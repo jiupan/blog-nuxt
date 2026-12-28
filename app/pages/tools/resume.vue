@@ -108,6 +108,10 @@
           <small>栏目可自由增删与改名</small>
         </div>
 
+        <details class="resume-help">
+          <summary>示例、保存与隐私</summary>
+          <p>用示例中的项目经历练习编辑，切换模板即可查看 A4 排版。草稿会保存在当前浏览器，登录后保存或导出 PDF 时会将简历发送到本站服务器。使用公共设备后请清除本机草稿并退出账号。</p>
+        </details>
         <section class="editor-card layout-card">
           <header>
             <span>页面排版</span>
@@ -378,7 +382,7 @@ import EditorField from '~/components/resume/EditorField.vue'
 import SectionLayoutEditor from '~/components/resume/SectionLayoutEditor.vue'
 import { projectStack } from '~/utils/resume-section-layout'
 import { createDefaultResume, createEmptySectionItem, createResumeId, normalizeResume } from '~/utils/resume-defaults'
-import { createPortableResume, parsePortableResume, PORTABLE_RESUME_MAX_BYTES } from '~/utils/resume-portable'
+import { parsePortableResume, PORTABLE_RESUME_MAX_BYTES } from '~/utils/resume-portable'
 
 definePageMeta({ layout: 'standalone' })
 
@@ -388,39 +392,24 @@ const resume = reactive<ResumeDocument>(createDefaultResume())
 const library = ref<ResumeLibraryItem[]>([])
 const currentResumeId = ref<number | null>(null)
 const saving = ref(false)
-const exporting = ref(false)
 const statusMessage = ref('')
 const statusError = ref(false)
 const basicCollapsed = ref(false)
 const layoutCollapsed = ref(true)
 const sectionPickerOpen = ref(false)
 const collapsedSections = reactive<Record<string, boolean>>({})
-const workspaceBody = ref<HTMLElement | null>(null)
 const resumeEditor = ref<HTMLElement | null>(null)
-const previewDocument = ref<HTMLElement | null>(null)
 const jsonFileInput = ref<HTMLInputElement | null>(null)
-const editorWidth = ref('43%')
-const resizing = ref(false)
-const defaultZoom = 100
-const minZoom = 20
-const maxZoom = 120
-const continuationTopExtra = 4
-const previewZoom = ref(defaultZoom)
-const zoomMode = ref<'fit' | 'manual'>('fit')
 const mobileView = ref<'editor' | 'preview'>('editor')
 const draggedSectionId = ref<string | null>(null)
 const dragOverSectionId = ref<string | null>(null)
-const pageCount = ref(1)
-const savedSnapshot = ref(JSON.stringify(resume))
-const dirty = computed(() => JSON.stringify(resume) !== savedSnapshot.value)
-const draftStored = ref(false)
-const confirmClearDraft = ref(false)
-let skipDraftSave = false
-const draftReady = ref(false)
-const draftKey = computed(() => `resume-draft-v1:${user.value?.id ?? 'guest'}`)
-const draftLabel = computed(() => dirty.value
-  ? draftStored.value ? '草稿已存本机 · 未保存到简历库' : '未保存'
-  : currentResumeId.value ? '已保存到简历库' : '示例简历')
+const { savedSnapshot, dirty, draftLabel, draftStored, confirmClearDraft, persistDraft, clearLocalDraft } =
+  useResumeDraft(resume, currentResumeId, user, replaceResume, showStatus)
+const {
+  workspaceBody, previewDocument, splitStyle, printPageCss, resizing, startResize, resizeWithKeyboard,
+  minZoom, maxZoom, previewZoom, zoomMode, changeZoom, fitPreview, pageCount, pageBreakTop
+} = useResumeLayout(resume)
+const { exporting, exportResumeJson, exportPdf } = useResumeExport(resume, user, loginWithDraft, showStatus)
 const discardDialog = ref<HTMLDialogElement | null>(null)
 const entryDeleteDialog = ref<HTMLDialogElement | null>(null)
 const pendingEntryDelete = ref<{
@@ -431,38 +420,6 @@ const pendingEntryDelete = ref<{
   description: string
 } | null>(null)
 let discardResolver: ((value: boolean) => void) | undefined
-let draftTimer: ReturnType<typeof setTimeout> | undefined
-let viewportObserver: ResizeObserver | undefined
-
-function persistDraft() {
-  clearTimeout(draftTimer)
-  if (!draftReady.value) return false
-  if (skipDraftSave) return true
-  try {
-    localStorage.setItem(draftKey.value, JSON.stringify({ document: resume, id: currentResumeId.value, savedSnapshot: savedSnapshot.value }))
-    draftStored.value = true
-    return true
-  } catch {
-    draftStored.value = false
-    showStatus('本机草稿保存失败，请保存到简历库或导出 JSON 备份', true)
-    return false
-  }
-}
-
-function clearLocalDraft() {
-  try {
-    localStorage.removeItem(draftKey.value)
-    sessionStorage.removeItem('resume-transfer-guest')
-    clearTimeout(draftTimer)
-    skipDraftSave = true
-    draftStored.value = false
-    confirmClearDraft.value = false
-    showStatus('本机草稿已清除')
-  } catch {
-    showStatus('无法清除本机草稿，请重试', true)
-  }
-}
-
 function resolveDiscard(continueAction: boolean) {
   discardDialog.value?.close()
   discardResolver?.(continueAction)
@@ -506,24 +463,6 @@ onBeforeRouteLeave(async () => {
   // A failed local backup must not silently lose edits, including on the way to login.
   return await confirmReplace()
 })
-
-watch(resume, () => {
-  if (!draftReady.value) return
-  skipDraftSave = false
-  draftStored.value = false
-  clearTimeout(draftTimer)
-  draftTimer = setTimeout(persistDraft, 300)
-}, { deep: true })
-const splitStyle = computed(() => ({ '--editor-width': editorWidth.value }))
-const printPageCss = computed(() => `@media print {
-  @page {
-    size: A4;
-    margin: ${resume.layout.verticalMargin + continuationTopExtra}mm 0 ${resume.layout.verticalMargin}mm;
-  }
-  @page :first {
-    margin-top: ${resume.layout.verticalMargin}mm;
-  }
-}`)
 
 type EditableSectionItemKey = Exclude<keyof ResumeSectionItem, 'id'>
 type SectionField = {
@@ -590,8 +529,6 @@ const sectionFieldMap: Record<ResumeSectionType, SectionField[]> = {
   ]
 }
 let messageTimer: ReturnType<typeof setTimeout> | undefined
-let previewResizeObserver: ResizeObserver | undefined
-
 function showStatus(message: string, error = false) {
   statusMessage.value = message
   statusError.value = error
@@ -981,96 +918,6 @@ function confirmEntryDelete() {
   showStatus('项目已删除')
 }
 
-function changeZoom(delta: number) {
-  zoomMode.value = 'manual'
-  previewZoom.value = Math.min(maxZoom, Math.max(minZoom, previewZoom.value + delta))
-}
-
-function fitPreview() {
-  zoomMode.value = 'fit'
-  const container = workspaceBody.value?.querySelector<HTMLElement>('.preview-scroll')
-  if (!container?.clientWidth || !previewDocument.value?.offsetWidth) return
-  const style = getComputedStyle(container)
-  const available = container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-  previewZoom.value = Math.max(minZoom, Math.min(100, Math.floor(available / previewDocument.value.offsetWidth * 100)))
-}
-
-function setEditorWidth(clientX: number) {
-  const container = workspaceBody.value
-  if (!container) return
-  const rect = container.getBoundingClientRect()
-  const minEditorWidth = 360
-  const minPreviewWidth = 360
-  const dividerWidth = 8
-  const nextWidth = Math.min(
-    rect.width - minPreviewWidth - dividerWidth,
-    Math.max(minEditorWidth, clientX - rect.left)
-  )
-  editorWidth.value = `${nextWidth}px`
-}
-
-function handleResize(event: PointerEvent) {
-  if (resizing.value) setEditorWidth(event.clientX)
-}
-
-function stopResize() {
-  if (!resizing.value) return
-  resizing.value = false
-  document.body.style.cursor = ''
-  document.body.style.userSelect = ''
-  window.removeEventListener('pointermove', handleResize)
-  window.removeEventListener('pointerup', stopResize)
-  window.removeEventListener('pointercancel', stopResize)
-}
-
-function startResize(event: PointerEvent) {
-  if (window.matchMedia('(max-width: 800px)').matches) return
-  event.preventDefault()
-  resizing.value = true
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-  window.addEventListener('pointermove', handleResize)
-  window.addEventListener('pointerup', stopResize)
-  window.addEventListener('pointercancel', stopResize)
-}
-
-function resizeWithKeyboard(event: KeyboardEvent) {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-  event.preventDefault()
-  const editor = workspaceBody.value?.querySelector<HTMLElement>('.resume-editor')
-  if (!editor) return
-  const delta = event.key === 'ArrowLeft' ? -24 : 24
-  setEditorWidth(editor.getBoundingClientRect().right + delta)
-}
-
-function updatePageCount() {
-  const paper = previewDocument.value?.querySelector<HTMLElement>('.resume-paper')
-  if (!paper?.offsetWidth) return
-  const pixelsPerMillimeter = paper.offsetWidth / 210
-  const previewVerticalPadding = resume.layout.verticalMargin * 2 * pixelsPerMillimeter
-  const contentHeight = Math.max(0, paper.scrollHeight - previewVerticalPadding)
-  const firstPageHeight = Math.max(1, (297 - resume.layout.verticalMargin * 2) * pixelsPerMillimeter)
-  const continuationPageHeight = Math.max(1, (297 - resume.layout.verticalMargin * 2 - continuationTopExtra) * pixelsPerMillimeter)
-  pageCount.value = contentHeight <= firstPageHeight
-    ? 1
-    : 1 + Math.ceil((contentHeight - firstPageHeight - 1) / continuationPageHeight)
-}
-
-function pageBreakTop(page: number) {
-  const firstPageHeight = 297 - resume.layout.verticalMargin * 2
-  const continuationPageHeight = firstPageHeight - continuationTopExtra
-  return `${resume.layout.verticalMargin + firstPageHeight + Math.max(0, page - 1) * continuationPageHeight}mm`
-}
-
-function observePreviewPages() {
-  const paper = previewDocument.value?.querySelector<HTMLElement>('.resume-paper')
-  if (!paper) return
-  previewResizeObserver?.disconnect()
-  previewResizeObserver = new ResizeObserver(updatePageCount)
-  previewResizeObserver.observe(paper)
-  updatePageCount()
-}
-
 function handleAvatar(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -1083,27 +930,6 @@ function handleAvatar(event: Event) {
   const reader = new FileReader()
   reader.onload = () => { resume.content.basic.avatar = String(reader.result || '') }
   reader.readAsDataURL(file)
-}
-
-function safeFileName(value: string) {
-  return Array.from(value.trim() || 'resume', (character) => {
-    const codePoint = character.codePointAt(0) ?? 0
-    return '<>:"/\\|?*'.includes(character) || codePoint < 32 ? '_' : character
-  }).join('')
-}
-
-function exportResumeJson() {
-  const json = JSON.stringify(createPortableResume(resume), null, 2)
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `${safeFileName(resume.title)}.resume.json`
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
-  showStatus('可编辑 JSON 已导出（不含证件照）')
 }
 
 async function importResumeJson(event: Event) {
@@ -1137,96 +963,25 @@ async function importResumeJson(event: Event) {
   }
 }
 
-async function exportPdf() {
-  if (!user.value) {
-    await loginWithDraft()
-    return
-  }
-  if (exporting.value) return
-
-  exporting.value = true
-  showStatus('正在生成 PDF…')
-  try {
-    const pdf = await $fetch<Blob>('/api/resumes/export', {
-      method: 'POST',
-      body: {
-        title: resume.title,
-        content: resume.content,
-        layout: resume.layout
-      },
-      responseType: 'blob'
-    })
-    const url = URL.createObjectURL(pdf)
-    const anchor = document.createElement('a')
-    const fileName = safeFileName(resume.title)
-    anchor.href = url
-    anchor.download = `${fileName}.pdf`
-    anchor.click()
-    URL.revokeObjectURL(url)
-    showStatus('PDF 已生成')
-  } catch {
-    showStatus('PDF 生成失败，请稍后重试', true)
-  } finally {
-    exporting.value = false
-  }
-}
-
 onMounted(() => {
-  try {
-    // Carry the guest draft through login without attaching it to another user's saved document.
-    const transferGuest = !!user.value && sessionStorage.getItem('resume-transfer-guest') === '1'
-    const stored = localStorage.getItem(transferGuest ? 'resume-draft-v1:guest' : draftKey.value)
-    if (stored) {
-      const draft = JSON.parse(stored)
-      if (draft.document?.content?.basic && Array.isArray(draft.document.content.sections)) {
-        replaceResume(draft.document)
-        currentResumeId.value = !transferGuest && Number.isSafeInteger(draft.id) && draft.id > 0 ? draft.id : null
-        savedSnapshot.value = typeof draft.savedSnapshot === 'string' ? draft.savedSnapshot : savedSnapshot.value
-        draftStored.value = true
-        if (transferGuest) {
-          localStorage.setItem(draftKey.value, JSON.stringify({ ...draft, id: null }))
-          localStorage.removeItem('resume-draft-v1:guest')
-          sessionStorage.removeItem('resume-transfer-guest')
-        }
-        showStatus('已恢复上次编辑的本机草稿')
-      }
-    }
-  } catch {
-    showStatus('无法恢复本机草稿，可以导入此前备份的 JSON', true)
-  }
-  nextTick(() => {
-    draftReady.value = true
-    observePreviewPages()
-    viewportObserver = new ResizeObserver(() => { if (zoomMode.value === 'fit') fitPreview() })
-    const container = workspaceBody.value?.querySelector('.preview-scroll')
-    if (container) viewportObserver.observe(container)
-    fitPreview()
-  })
   window.addEventListener('beforeunload', protectUnload)
   loadLibrary()
 })
-watch(() => resume.layout.verticalMargin, () => nextTick(updatePageCount))
-watch(() => resume.layout.template, () => nextTick(observePreviewPages))
 watch(mobileView, async () => {
   await nextTick()
   workspaceBody.value?.scrollIntoView({ block: 'start' })
 })
 onBeforeUnmount(() => {
-  persistDraft()
-  clearTimeout(draftTimer)
   clearTimeout(messageTimer)
   window.removeEventListener('beforeunload', protectUnload)
   resolveDiscard(false)
   closeEntryDeleteDialog()
-  viewportObserver?.disconnect()
-  previewResizeObserver?.disconnect()
   stopSectionDrag()
-  stopResize()
 })
 
-useSeoMeta({
-  title: '简历编辑器',
-  description: '创建、编辑并保存中文技术简历。'
+usePageSeo({
+  title: '在线中文简历编辑器 · 模板与 PDF 导出',
+  description: '从示例简历开始，编辑教育背景、工作和项目经历，实时预览 A4 排版。草稿保存在本机，登录后可保存简历并导出 PDF。'
 })
 </script>
 
@@ -1283,6 +1038,8 @@ useSeoMeta({
   grid-template-columns: minmax(360px, min(var(--editor-width), 100% - 368px)) 8px minmax(360px, 1fr);
 }
 .resume-editor { min-width: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 26px 28px 60px; background: #f9fafc; }
+.resume-help { margin: 0 0 15px; font-size: 12px; color: #52647b; line-height: 1.65; }
+.resume-help summary { cursor: pointer; }
 .editor-heading { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 20px; }
 .editor-heading span { color: #0874d1; font: 750 8px "JetBrains Mono", monospace; letter-spacing: .14em; }
 .editor-heading h1 { margin: 4px 0 0; color: #192230; font-size: 22px; }

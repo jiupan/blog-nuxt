@@ -13,6 +13,7 @@
         @keydown.meta.enter.prevent="$emit('ask')"
       />
       <small class="field-hint">{{ questionLength }}/300，至少 5 个字</small>
+      <small class="field-hint">问题和回答会保存到本站供管理员排查检索问题，提问时请勿填写敏感信息。</small>
     </div>
 
     <div v-if="error" class="summary-alert">

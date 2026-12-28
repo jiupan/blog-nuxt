@@ -147,7 +147,7 @@ async function register() {
       description: data.verificationSent ? '请到邮箱完成验证。' : '可以在账户设置中查看邮箱验证状态。'
     })
     await navigateTo(redirectTarget.value, { replace: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error, { fallback: '注册失败' })
   } finally {
     pending.value = false

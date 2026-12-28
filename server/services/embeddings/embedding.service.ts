@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { badRequest, fail } from '~~/server/utils/api-error'
 import { getEmbeddingSettings, type EmbeddingSettings } from '~~/server/services/settings/settings.service'
 
@@ -48,13 +49,15 @@ export async function embedTexts(texts: string[]) {
     })
   }
 
-  const embeddings = Array.isArray(payload?.data)
-    ? payload.data
-        .sort((a: any, b: any) => Number(a.index) - Number(b.index))
-        .map((item: any) => item.embedding)
+  const rows = z.array(z.object({
+    index: z.coerce.number().int().optional(),
+    embedding: z.array(z.number())
+  })).safeParse(payload?.data)
+  const embeddings = rows.success
+    ? rows.data.sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map(item => item.embedding)
     : []
 
-  if (embeddings.length !== texts.length || embeddings.some((item: unknown) => !Array.isArray(item))) {
+  if (embeddings.length !== texts.length) {
     throw fail({
       statusCode: 502,
       statusMessage: 'Embedding 返回格式不正确',
@@ -64,7 +67,7 @@ export async function embedTexts(texts: string[]) {
 
   return {
     config: embeddingConfig,
-    embeddings: embeddings as number[][]
+    embeddings
   }
 }
 

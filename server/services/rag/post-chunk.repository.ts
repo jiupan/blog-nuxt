@@ -64,37 +64,36 @@ export async function insertPostChunk(chunk: PreparedPostChunk, embedding: numbe
 }
 
 export async function replacePostChunks(
+  tx: Prisma.TransactionClient,
   postId: number,
   chunks: PreparedPostChunk[],
   embeddings: number[][],
   embeddingModel: string,
   embeddingDim: number
 ) {
-  await prisma.$transaction(async (tx) => {
-    await tx.postChunk.deleteMany({ where: { postId } })
+  await tx.postChunk.deleteMany({ where: { postId } })
 
-    for (let index = 0; index < chunks.length; index += 1) {
-      const chunk = chunks[index]
-      const embedding = embeddings[index]
-      if (!chunk || !embedding) {
-        throw new Error('知识分块与向量数量不一致')
-      }
-
-      await tx.$executeRaw`
-        INSERT INTO "PostChunk" (
-          "postId", "chunkIndex", "title", "slug", "summary", "content", "headingPath", "contentHash",
-          "tokenCount", "categoryId", "tagIds", "embeddingModel", "embeddingDim", "embedding", "status",
-          "indexedAt", "createdAt", "updatedAt"
-        ) VALUES (
-          ${chunk.postId}, ${chunk.chunkIndex}, ${chunk.title}, ${chunk.slug}, ${chunk.summary || null}, ${chunk.content},
-          ${chunk.headingPath || null}, ${chunk.contentHash}, ${chunk.tokenCount}, ${chunk.categoryId || null},
-          ${JSON.stringify(chunk.tagIds)}, ${embeddingModel}, ${embeddingDim},
-          ${Prisma.raw(`'${toVectorLiteral(embedding)}'::vector`)}, 'ACTIVE',
-          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-        )
-      `
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index]
+    const embedding = embeddings[index]
+    if (!chunk || !embedding) {
+      throw new Error('知识分块与向量数量不一致')
     }
-  })
+
+    await tx.$executeRaw`
+      INSERT INTO "PostChunk" (
+        "postId", "chunkIndex", "title", "slug", "summary", "content", "headingPath", "contentHash",
+        "tokenCount", "categoryId", "tagIds", "embeddingModel", "embeddingDim", "embedding", "status",
+        "indexedAt", "createdAt", "updatedAt"
+      ) VALUES (
+        ${chunk.postId}, ${chunk.chunkIndex}, ${chunk.title}, ${chunk.slug}, ${chunk.summary || null}, ${chunk.content},
+        ${chunk.headingPath || null}, ${chunk.contentHash}, ${chunk.tokenCount}, ${chunk.categoryId || null},
+        ${JSON.stringify(chunk.tagIds)}, ${embeddingModel}, ${embeddingDim},
+        ${Prisma.raw(`'${toVectorLiteral(embedding)}'::vector`)}, 'ACTIVE',
+        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+      )
+    `
+  }
 }
 
 export async function getPostChunkIndexStats() {
@@ -119,6 +118,8 @@ export async function getPostChunkIndexStats() {
   }
 }
 
+// Some active chunks predate KnowledgeDocument. Keep those legacy public
+// articles searchable while excluding every explicitly disabled document.
 export async function vectorSearchPostChunks(
   embedding: number[],
   embeddingModel: string,
@@ -139,9 +140,11 @@ export async function vectorSearchPostChunks(
       c."embedding" <=> $1::vector AS "distance"
     FROM "PostChunk" c
     JOIN "Post" p ON p."id" = c."postId"
+    LEFT JOIN "KnowledgeDocument" d ON d."postId" = p."id"
     WHERE c."status" = 'ACTIVE'
+      AND d."enabled" IS NOT FALSE
       AND p."status" = 'PUBLISHED'
-      AND p."publishedAt" <= CURRENT_TIMESTAMP
+      AND p."publishedAt" <= timezone('UTC', now())
       AND c."embeddingModel" = $2
       AND c."embeddingDim" = $3
       ${rawFilters.sql}
@@ -173,9 +176,11 @@ export async function keywordSearchPostChunks(
       c."headingPath"
     FROM "PostChunk" c
     JOIN "Post" p ON p."id" = c."postId"
+    LEFT JOIN "KnowledgeDocument" d ON d."postId" = p."id"
     WHERE c."status" = 'ACTIVE'
+      AND d."enabled" IS NOT FALSE
       AND p."status" = 'PUBLISHED'
-      AND p."publishedAt" <= CURRENT_TIMESTAMP
+      AND p."publishedAt" <= timezone('UTC', now())
       AND c."embeddingModel" = $2
       AND c."embeddingDim" = $3
       AND (
@@ -197,33 +202,35 @@ export async function keywordSearchPostChunks(
   )
 }
 
-export async function vectorSearchKnowledgeFileChunks(embedding: number[], embeddingModel: string, embeddingDim: number) {
+export async function vectorSearchKnowledgeFileChunks(embedding: number[], embeddingModel: string, embeddingDim: number, includePrivate = false) {
   return prisma.$queryRawUnsafe<RawFileChunkRow[]>(
     `SELECT c."id", c."knowledgeFileId", c."chunkIndex", c."title", c."content", c."headingPath", c."pageNumber"
      FROM "KnowledgeFileChunk" c
      JOIN "KnowledgeFile" f ON f."id" = c."knowledgeFileId"
      WHERE c."status" = 'ACTIVE' AND f."enabled" = true AND f."status" = 'SYNCED'
        AND c."embeddingModel" = $2 AND c."embeddingDim" = $3
+       AND (f."readerVisible" OR $4::boolean)
      ORDER BY c."embedding" <=> $1::vector
      LIMIT 40`,
-    toVectorLiteral(embedding), embeddingModel, embeddingDim
+    toVectorLiteral(embedding), embeddingModel, embeddingDim, includePrivate
   )
 }
 
-export async function keywordSearchKnowledgeFileChunks(query: string, embeddingModel: string, embeddingDim: number) {
+export async function keywordSearchKnowledgeFileChunks(query: string, embeddingModel: string, embeddingDim: number, includePrivate = false) {
   return prisma.$queryRawUnsafe<RawFileChunkRow[]>(
     `SELECT c."id", c."knowledgeFileId", c."chunkIndex", c."title", c."content", c."headingPath", c."pageNumber"
      FROM "KnowledgeFileChunk" c
      JOIN "KnowledgeFile" f ON f."id" = c."knowledgeFileId"
      WHERE c."status" = 'ACTIVE' AND f."enabled" = true AND f."status" = 'SYNCED'
        AND c."embeddingModel" = $2 AND c."embeddingDim" = $3
+       AND (f."readerVisible" OR $5::boolean)
        AND (
          to_tsvector('simple', concat_ws(' ', c."title", c."content")) @@ websearch_to_tsquery('simple', $1)
          OR c."title" ILIKE $4 OR c."content" ILIKE $4
        )
      ORDER BY CASE WHEN c."title" ILIKE $4 THEN 0 ELSE 1 END, c."indexedAt" DESC
      LIMIT 40`,
-    query, embeddingModel, embeddingDim, `%${escapeLike(query)}%`
+    query, embeddingModel, embeddingDim, `%${escapeLike(query)}%`, includePrivate
   )
 }
 

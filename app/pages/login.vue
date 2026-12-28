@@ -128,7 +128,7 @@ async function login() {
     })
     await refreshNuxtData('site-account')
     await navigateTo(redirectTarget.value, { replace: true })
-  } catch (error: any) {
+  } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error, { fallback: '登录失败' })
   } finally {
     pending.value = false

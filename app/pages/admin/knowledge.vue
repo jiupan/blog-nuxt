@@ -183,11 +183,14 @@
         v-else-if="activeTab === 'files'"
         class="knowledge-view"
       >
+        <div class="knowledge-toolbar">
+          <UInput v-model="fileSearch" icon="i-lucide-search" placeholder="搜索知识文件" aria-label="搜索知识文件" :maxlength="100" />
+        </div>
         <section class="knowledge-panel file-panel">
           <header>
             <div>
               <h2>上传知识文件</h2>
-              <p>支持 Markdown、TXT、PDF、DOCX，最大 10MB。上传后会自动建立索引。</p>
+              <p>支持 Markdown、TXT、PDF、DOCX，最大 10MB。新文件默认仅管理员可检索。索引和问答会将内容发送给已配置的模型服务。</p>
             </div>
             <div>
               <input
@@ -218,7 +221,7 @@
               <strong>{{ file.name }}</strong>
               <small>
                 {{ file.extension.toUpperCase() }} · {{ formatBytes(file.size) }} ·
-                {{ file.chunkCount }} 个分块
+                {{ file.chunkCount }} 个分块 · {{ file.readerVisible ? '登录读者可检索' : '仅管理员可检索' }}
               </small>
               <small
                 v-if="file.lastError"
@@ -238,6 +241,17 @@
                 size="xs"
                 color="neutral"
                 variant="ghost"
+                :icon="file.readerVisible ? 'i-lucide-lock' : 'i-lucide-users'"
+                :loading="visibilityFileId === file.id"
+                :disabled="visibilityFileId !== null"
+                @click="toggleFileVisibility(file)"
+              >
+                {{ file.readerVisible ? '限管理员' : '开放给读者' }}
+              </UButton>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
                 icon="i-lucide-list-tree"
                 @click="showKnowledgeFile(file.id)"
               >
@@ -248,6 +262,7 @@
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-refresh-cw"
+                :disabled="!file.enabled"
                 :loading="syncingFileId === file.id"
                 @click="syncKnowledgeFile(file.id)"
               >
@@ -264,6 +279,10 @@
               </UButton>
             </div>
           </div>
+          <div v-if="fileTotal > pageSize" class="flex flex-wrap items-center justify-between gap-3 p-4">
+            <span class="text-sm text-muted">共 {{ fileTotal }} 条</span>
+            <UPagination v-model:page="filePage" :total="fileTotal" :items-per-page="pageSize" :sibling-count="1" size="sm" />
+          </div>
         </section>
       </section>
 
@@ -277,7 +296,6 @@
             icon="i-lucide-search"
             placeholder="搜索知识文章"
             aria-label="搜索知识文章"
-            @keyup.enter="refreshDocuments()"
           />
           <USelect
             v-model="documentStatus"
@@ -346,6 +364,7 @@
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-refresh-cw"
+                :disabled="!item.enabled"
                 :loading="syncingPostId === item.postId"
                 @click="syncPost(item.postId)"
               >
@@ -356,11 +375,16 @@
                 color="error"
                 variant="ghost"
                 icon="i-lucide-power"
+                :disabled="!item.enabled"
                 @click="disablePost(item.postId)"
               >
                 停用
               </UButton>
             </div>
+          </div>
+          <div v-if="documentTotal > pageSize" class="flex flex-wrap items-center justify-between gap-3 p-4">
+            <span class="text-sm text-muted">共 {{ documentTotal }} 条</span>
+            <UPagination v-model:page="documentPage" :total="documentTotal" :items-per-page="pageSize" :sibling-count="1" size="sm" />
           </div>
         </section>
       </section>
@@ -895,7 +919,7 @@
 
 <script setup lang="ts">
 import { useAdminUnsavedChanges } from '~/composables/useAdminUnsavedChanges'
-import type { ApiResult } from '~~/types/api'
+import type { ApiResult, PaginationPayload } from '~~/types/api'
 import { aiSecretKeys, embeddingDimensions, type AiRuntimeValues, type AiSecretKey, type AiSecretStatuses } from '~~/types/dto/settings'
 import type {
   KnowledgeDocumentItem,
@@ -930,18 +954,35 @@ const {
   refresh: refreshOverview
 } = await useFetch<ApiResult<KnowledgeOverview>>('/api/admin/knowledge/overview')
 const overview = computed(() => overviewData.value?.data)
-const documentSearch = ref('')
+const pageSize = 20
+function useKnowledgeFilter() {
+  const input = ref('')
+  const search = ref('')
+  const page = ref(1)
+  watch(input, (value, _, cleanup) => {
+    const timer = setTimeout(() => {
+      page.value = 1
+      search.value = value.trim()
+    }, 250)
+    cleanup(() => clearTimeout(timer))
+  })
+  return { input, page, search }
+}
+const { input: documentSearch, page: documentPage, search: documentKeyword } = useKnowledgeFilter()
+const { input: fileSearch, page: filePage, search: fileKeyword } = useKnowledgeFilter()
 const documentStatus = ref('__all__')
+watch(documentStatus, () => { documentPage.value = 1 })
 const documentQuery = computed(() => ({
-  search: documentSearch.value || undefined,
+  search: documentKeyword.value || undefined,
   status: documentStatus.value === '__all__' ? undefined : documentStatus.value,
-  pageSize: 100
+  page: documentPage.value,
+  pageSize
 }))
 const {
   data: documentData,
   error: documentsError,
   refresh: refreshDocuments
-} = await useFetch<ApiResult<{ items: KnowledgeDocumentItem[] }>>('/api/admin/knowledge/documents', {
+} = await useFetch<ApiResult<PaginationPayload<KnowledgeDocumentItem>>>('/api/admin/knowledge/documents', {
   query: documentQuery
 })
 const documents = computed(() => documentData.value?.data.items || [])
@@ -949,9 +990,13 @@ const {
   data: fileData,
   error: filesError,
   refresh: refreshFiles
-} = await useFetch<ApiResult<{ items: KnowledgeFileItem[] }>>('/api/admin/knowledge/files', {
-  query: { pageSize: 100 }
+} = await useFetch<ApiResult<PaginationPayload<KnowledgeFileItem>>>('/api/admin/knowledge/files', {
+  query: computed(() => ({ page: filePage.value, pageSize, search: fileKeyword.value || undefined }))
 })
+const documentTotal = computed(() => documentData.value?.data.total || 0)
+const fileTotal = computed(() => fileData.value?.data.total || 0)
+watch(documentTotal, total => { documentPage.value = Math.min(documentPage.value, Math.max(1, Math.ceil(total / pageSize))) })
+watch(fileTotal, total => { filePage.value = Math.min(filePage.value, Math.max(1, Math.ceil(total / pageSize))) })
 const knowledgeFiles = computed(() => fileData.value?.data.items || [])
 const {
   data: jobData,
@@ -1058,6 +1103,7 @@ const syncingPostId = ref<number | null>(null)
 const selectedDocument = ref<KnowledgeDetail | null>(null)
 const knowledgeFileInput = ref<HTMLInputElement | null>(null)
 const uploadingFile = ref(false)
+const visibilityFileId = ref<number | null>(null)
 const syncingFileId = ref<number | null>(null)
 const selectedFile = ref<KnowledgeFileDetail | null>(null)
 const retrievalQuery = ref('')
@@ -1183,6 +1229,20 @@ async function showDocument(postId: number) {
     selectedDocument.value = result.data
   } catch (error: unknown) {
     toast.add({ title: '分块加载失败', description: getApiErrorMessage(error), color: 'error' })
+  }
+}
+async function toggleFileVisibility(file: KnowledgeFileItem) {
+  const readerVisible = !file.readerVisible
+  if (readerVisible && !confirm(`允许所有登录读者通过搜索和问答查看《${file.name}》的内容片段？`)) return
+  visibilityFileId.value = file.id
+  try {
+    await $fetch(`/api/admin/knowledge/files/${file.id}/visibility`, { method: 'PUT', body: { readerVisible } })
+    await refreshFiles()
+    toast.add({ title: readerVisible ? '已向登录读者开放检索' : '已限制为仅管理员可检索', color: 'success' })
+  } catch (error: unknown) {
+    toast.add({ title: '修改检索范围失败', description: getApiErrorMessage(error), color: 'error' })
+  } finally {
+    visibilityFileId.value = null
   }
 }
 async function uploadKnowledgeFile(event: Event) {
