@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { animatedAvatarCompression, embeddingDimensions } from '~~/types/dto/settings'
 import { defaultHeaderShortcuts, validateHeaderShortcuts } from '~~/shared/header-shortcuts'
-import { homeHeroLayouts, parseHomeHeroSelection } from '~~/shared/home-hero'
+import { homeHeroLayouts, isHomeHeroCover, parseHomeHeroSelection } from '~~/shared/home-hero'
 import { aboutLimits, defaultAboutProfile, parseAboutProfile } from '~~/shared/about-profile'
 
 export const settingsDefaults = {
@@ -23,6 +23,7 @@ export const settingsDefaults = {
   hero_meme_group: '',
   home_hero_layout: 'full',
   home_hero_posts: '[]',
+  home_hero_fallback_cover: '',
   home_post_card_style: 'grid',
   header_shortcuts: defaultHeaderShortcuts,
   seo_noindex: 'false',
@@ -114,6 +115,7 @@ export const settingsInputSchema = z.object({
   site_favicon: z.string().optional(),
   hero_meme_group: z.string().max(64).optional(),
   home_hero_layout: z.enum(homeHeroLayouts).optional(),
+  home_hero_fallback_cover: z.string().max(1024).refine(value => !value || isHomeHeroCover(value), '请选择图库中的封面图片').optional(),
   home_hero_posts: z.string().max(1024).refine(value => !!parseHomeHeroSelection(value), '请检查轮播文章及主题色，文章不能重复').optional(),
   home_post_card_style: z.enum(['grid', 'archive']).optional(),
   header_shortcuts: z.string().max(4096).refine(value => !!validateHeaderShortcuts(value), '顶部快捷入口设置不合法').optional(),

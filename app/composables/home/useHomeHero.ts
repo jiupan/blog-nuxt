@@ -14,16 +14,20 @@ export function useHomeHero(
   const latest = computed(() => heroPosts.value[0])
   const currentHeroPost = computed(() => heroPosts.value.find(post => post.id === activeHeroId.value) || latest.value)
   const failedHeroCovers = reactive(new Set<string>())
-  const transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
+  const transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='
   const heroSizes = computed(() => singleHero.value ? '(min-width: 1280px) 920px, 72vw' : '(min-width: 1280px) 840px, 68vw')
   const heroImage = computed(() => heroCover(currentHeroPost.value?.cover))
 
   function heroCover(cover?: string | null) {
-    return cover && !failedHeroCovers.has(cover) ? cover : homeHeroFallbackCover
+    if (cover && !failedHeroCovers.has(cover)) return cover
+    const custom = heroSelection.value?.data.fallbackCover
+    return custom && !failedHeroCovers.has(custom) ? custom : homeHeroFallbackCover
   }
 
   function markHeroCoverFailed(event: Event) {
-    const cover = (event.currentTarget as HTMLImageElement).getAttribute('src')
+    const image = event.currentTarget as HTMLImageElement
+    if (image.currentSrc.startsWith('data:') || window.matchMedia('(max-width: 768px)').matches) return
+    const cover = image.getAttribute('src')
     if (cover && cover !== homeHeroFallbackCover) failedHeroCovers.add(cover)
   }
   const heroTransitionKey = computed(() => currentHeroPost.value?.id || 'hero-empty')
@@ -143,7 +147,6 @@ export function useHomeHero(
     transparentPixel,
     heroSizes,
     heroImage,
-    heroCover,
     markHeroCoverFailed,
     heroTransitionKey,
     heroPosts,

@@ -20,17 +20,14 @@
           >
             <picture>
               <source media="(width > 768px)" :srcset="transparentPixel">
-              <img
-                :src="heroCover(item.cover)"
-                :srcset="coverSrcset(heroCover(item.cover))"
+              <MobileHeroImage
+                :cover="item.cover"
+                :fallback-cover="heroSelection?.data.fallbackCover"
                 :sizes="singleHero ? 'calc(100vw - 40px)' : 'calc(100vw - 96px)'"
-                alt=""
                 class="mobile-hero-image"
                 :loading="index === 0 ? 'eager' : 'lazy'"
-                decoding="async"
                 :fetchpriority="index === 0 ? 'high' : 'low'"
-                @error="markHeroCoverFailed($event)"
-              >
+              />
             </picture>
             <span class="mobile-hero-shade" aria-hidden="true" />
             <h2 class="mobile-hero-title">{{ item.title }}</h2>
@@ -247,6 +244,7 @@
 import { coverSrcset } from '~/utils/responsive-image'
 import PointerGlow from '~/components/PointerGlow.vue'
 import PostCoverImage from '~/components/PostCoverImage.vue'
+import MobileHeroImage from '~/components/MobileHeroImage.vue'
 import PostMemeImage from '~/components/PostMemeImage.vue'
 import { defaultSeoDescription } from '~/utils/seo'
 import type { ApiResult } from '~~/types/api'
@@ -275,7 +273,7 @@ const [{ data, status: listStatus, error: listError, refresh: refreshPosts }, { 
   useFetch<ApiResult<{ cards: string[], hero: string[] }>>('/api/home/memes', {
     query: computed(() => ({ group: siteSettings.value.hero_meme_group || undefined }))
   }),
-  useFetch<ApiResult<HomeHeroPayload>>('/api/home/hero', { key: 'home-hero-selection' })
+  useFetch<ApiResult<HomeHeroPayload>>('/api/home/hero', { key: 'home-hero-selection', cache: 'no-cache' })
 ])
 
 if (import.meta.server && listError.value) throw publicPageError(listError.value)
@@ -316,7 +314,6 @@ const {
   transparentPixel,
   heroSizes,
   heroImage,
-  heroCover,
   markHeroCoverFailed,
   heroTransitionKey,
   heroPosts,

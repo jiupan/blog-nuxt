@@ -35,6 +35,7 @@ export type PublicPostListPayload = PaginationPayload<PublicPostCard>
 
 export type HomeHeroPost = Pick<PostSummary, 'id' | 'slug' | 'title' | 'cover' | 'isPinned'>
 export type HomeHeroPayload = {
+  fallbackCover?: string
   slides: Array<HomeHeroPost & { color: string }>
   recent: Array<HomeHeroPost & { publishedAt?: PostSummary['publishedAt'], category?: { name: string } | null }>
   configured: boolean

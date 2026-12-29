@@ -30,7 +30,7 @@ it('keeps the configured slide order and colors without admitting unpublished se
     slides: [{ ...recent[2], color: '#112233' }, { ...recent[0], color: '#778899' }]
   })
   expect(color).toHaveBeenCalledTimes(1)
-  expect(color).toHaveBeenCalledWith('/cover-0', 'https://example.test', 'uploads')
+  expect(color).toHaveBeenCalledWith('/cover-0', 'https://example.test', 'uploads', undefined)
 })
 
 it('falls back to five recent slides if the last configured article becomes unavailable', async () => {
@@ -40,4 +40,14 @@ it('falls back to five recent slides if the last configured article becomes unav
   expect(hero.configured).toBe(false)
   expect(hero.recent).toHaveLength(6)
   expect(hero.slides.map(item => item.id)).toEqual([1, 2, 3, 4, 5])
+})
+
+it('provides a separate fallback without replacing the post cover or recent items', async () => {
+  const fallbackCover = '/uploads/2026/12/banner.webp'
+  settings.mockResolvedValue({ home_hero_posts: '[]', home_hero_fallback_cover: fallbackCover })
+  const hero = await getHomeHero('https://example.test', 'uploads')
+  expect(hero.fallbackCover).toBe(fallbackCover)
+  expect(hero.slides[0]?.cover).toBe('/cover-0')
+  expect(hero.recent).toEqual(recent)
+  expect(color).toHaveBeenCalledWith('/cover-0', 'https://example.test', 'uploads', fallbackCover)
 })
