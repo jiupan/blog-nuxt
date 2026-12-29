@@ -1,5 +1,6 @@
 import { prisma } from '../../utils/prisma'
 import { validationError } from '../../utils/api-error'
+import { listGalleryImages } from '../media/gallery-scan'
 import { buildPublishedPostWhere } from '../posts/post-visibility'
 import { parseHomeHeroSelection } from '~~/shared/home-hero'
 import { aiSecretKeys } from '~~/types/dto/settings'
@@ -54,6 +55,11 @@ export async function saveSettings(input: unknown) {
     if (ids.length && await prisma.post.count({ where: buildPublishedPostWhere({ id: { in: ids } }) }) !== ids.length) {
       throw validationError('轮播只支持已公开的文章，请检查所选文章')
     }
+  }
+
+  const fallback = parsed.data.home_hero_fallback_cover
+  if (fallback && !(await listGalleryImages()).some(image => image.url === fallback)) {
+    throw validationError('默认轮播封面不存在，请重新选择')
   }
 
   const current = await getSettingsMap()

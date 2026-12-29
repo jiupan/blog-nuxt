@@ -7,6 +7,7 @@ export type SettingsForm = {
   hero_meme_group: string
   home_hero_layout: string
   home_hero_posts: string
+  home_hero_fallback_cover: string
   home_post_card_style: string
   header_shortcuts: string
   seo_noindex: string
@@ -27,7 +28,7 @@ export const homeHeroLayoutOptions = [
 
 export const settingTabs = [
   { label: '站点信息', value: 'basic', area: 'site', keys: ['site_title', 'site_subtitle', 'site_brand', 'site_logo', 'site_favicon'] },
-  { label: '首页展示', value: 'home', area: 'site', keys: ['home_hero_layout', 'home_hero_posts', 'hero_meme_group', 'home_post_card_style'] },
+  { label: '首页展示', value: 'home', area: 'site', keys: ['home_hero_layout', 'home_hero_posts', 'home_hero_fallback_cover', 'hero_meme_group', 'home_post_card_style'] },
   { label: '顶部快捷入口', value: 'headerShortcuts', area: 'site', keys: ['header_shortcuts'] },
   { label: '搜索与收录', value: 'seo', area: 'site', keys: ['seo_noindex', 'seo_keywords', 'seo_description'] },
   { label: '版权与备案', value: 'footer', area: 'footer', keys: ['footer_copyright', 'footer_icp', 'footer_bottom_links'] },
@@ -50,7 +51,7 @@ export const settingIcons: Record<string, string> = {
 }
 export const settingDescriptions: Record<string, string> = {
   basic: '管理站点名称、顶部品牌、Logo 与浏览器标签页图标。',
-  home: '管理首页文章卡片样式和轮播文章图标。',
+  home: '管理轮播文章、默认封面和首页文章卡片样式。',
   headerShortcuts: '设置顶栏图标的显示、顺序和悬浮提示。',
   seo: '编辑搜索摘要和站点收录规则。',
   footer: '管理页脚最下方的版权、备案号和辅助链接。',

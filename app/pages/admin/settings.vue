@@ -184,6 +184,16 @@
             <USelect id="home-hero-layout" v-model="form.home_hero_layout" :items="homeHeroLayoutOptions" :disabled="saving" class="settings-control" />
           </div>
           <div class="settings-row">
+            <label class="settings-label" for="hero-cover-upload">默认轮播封面</label>
+            <AdminHomeHeroCover
+              v-model="form.home_hero_fallback_cover"
+              class="settings-control"
+              :disabled="saving || uploadingControls"
+              :uploading="uploading === 'home_hero_fallback_cover'"
+              @upload="uploadFile($event, 'home_hero_fallback_cover')"
+            />
+          </div>
+          <div class="settings-row">
             <p class="settings-label">轮播文章</p>
             <AdminHomeHeroPosts v-model="form.home_hero_posts" :disabled="saving" class="settings-control" />
           </div>
@@ -643,6 +653,7 @@ watch(
         hero_meme_group: val.data.hero_meme_group,
         home_hero_layout: val.data.home_hero_layout,
         home_hero_posts: val.data.home_hero_posts,
+        home_hero_fallback_cover: val.data.home_hero_fallback_cover ?? '',
         home_post_card_style: val.data.home_post_card_style,
         header_shortcuts: val.data.header_shortcuts ?? defaultHeaderShortcuts,
         seo_noindex: val.data.seo_noindex,
@@ -743,7 +754,7 @@ async function save() {
     await $fetch('/api/admin/settings', { method: 'PUT', body: siteSettings })
     if (changed.includes('header_shortcuts')) void refreshNuxtData('public-site-settings')
     if (changed.includes('home_hero_layout')) void refreshNuxtData('public-site-settings')
-    if (changed.includes('home_hero_posts')) void refreshNuxtData('home-hero-selection')
+    if (changed.includes('home_hero_posts') || changed.includes('home_hero_fallback_cover')) void refreshNuxtData('home-hero-selection')
     if (changed.includes('footer_reading_enabled') || changed.includes('footer_featured_post_id')) void refreshNuxtData('footer-reading')
     savedFields.value = current
     markSaved(submittedSnapshot)
@@ -767,20 +778,21 @@ function toggleHomePostCardStyle(event: Event) {
   form.value.home_post_card_style = input.checked ? 'archive' : 'grid'
 }
 
-async function uploadFile(event: Event, field: 'site_logo' | 'site_favicon') {
+async function uploadFile(event: Event, field: 'site_logo' | 'site_favicon' | 'home_hero_fallback_cover') {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file || !form.value) return
 
   uploading.value = field
   if (field === 'site_logo') logoUploadError.value = false
-  else faviconUploadError.value = false
+  else if (field === 'site_favicon') faviconUploadError.value = false
   try {
     const body = new FormData()
     body.append('file', file)
     const url = field === 'site_favicon' ? '/api/admin/upload?purpose=favicon' : '/api/admin/upload'
     const result = await $fetch<{ data: { url: string } }>(url, { method: 'POST', body })
     form.value[field] = result.data.url
+    if (field === 'home_hero_fallback_cover') return
     if (field === 'site_logo') {
       logoUploaded.value = true
       setTimeout(() => {
@@ -792,7 +804,11 @@ async function uploadFile(event: Event, field: 'site_logo' | 'site_favicon') {
         faviconUploaded.value = false
       }, 2000)
     }
-  } catch {
+  } catch (error: unknown) {
+    if (field === 'home_hero_fallback_cover') {
+      toast.add({ title: '封面上传失败', description: getApiErrorMessage(error, { fallback: '请检查图片格式和大小后重试。' }), color: 'error' })
+      return
+    }
     if (field === 'site_logo') {
       logoUploadError.value = true
       setTimeout(() => {

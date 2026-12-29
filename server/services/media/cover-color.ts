@@ -63,9 +63,13 @@ async function sampleLocalCover(cover: string, siteUrl: string, uploadDir: strin
   }
 }
 
-export async function resolveHomeCoverColor(cover: string | null | undefined, siteUrl: string, uploadDir: string) {
+export async function resolveHomeCoverColor(cover: string | null | undefined, siteUrl: string, uploadDir: string, fallbackCover?: string) {
   if (cover) {
     const color = await sampleLocalCover(cover, siteUrl, uploadDir)
+    if (color) return color
+  }
+  if (fallbackCover && fallbackCover !== cover) {
+    const color = await sampleLocalCover(fallbackCover, siteUrl, uploadDir)
     if (color) return color
   }
   return sampleLocalCover(homeHeroFallbackCover, siteUrl, uploadDir)

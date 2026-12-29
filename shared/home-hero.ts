@@ -4,6 +4,14 @@ export const homeHeroLayouts = ['full', 'single'] as const
 export const homeHeroLimit = 5
 export const homeHeroFallbackCover = '/images/home-hero-ai.png'
 
+// Only local gallery images can be used as a custom fallback.
+export function isHomeHeroCover(url: string) {
+  return url.startsWith('/uploads/')
+    && !/[\\?#%]/.test(url)
+    && url.slice('/uploads/'.length).split('/').every(part => part && !part.startsWith('.'))
+    && /\.(?:jpe?g|png|webp|gif)$/i.test(url)
+}
+
 const homeHeroSelection = z.array(z.object({
   postId: z.number().int().min(1).max(2147483647),
   color: z.string().regex(/^(?:#[0-9a-f]{6})?$/i)

@@ -17,6 +17,7 @@ export type SiteSettingsKey =
   | 'hero_meme_group'
   | 'home_hero_layout'
   | 'home_hero_posts'
+  | 'home_hero_fallback_cover'
   | 'home_post_card_style'
   | 'header_shortcuts'
   | 'seo_noindex'
