@@ -31,7 +31,7 @@
             </span>
             <span class="gallery-picker-info">
               <strong :title="image.name">{{ image.name }}</strong>
-              <small>{{ collectionLabel(image.collection) }} · {{ formatSize(image.size) }} · {{ formatDate(image.updatedAt) }}</small>
+              <small>{{ collectionLabel(image.collection) }} · {{ formatGallerySize(image.size) }} · {{ formatGalleryDate(image.updatedAt) }}</small>
             </span>
           </button>
         </div>
@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatGallerySize, formatGalleryDate } from '~/utils/gallery-format'
 import type { GalleryImage } from './post-form.types'
 
 const props = defineProps<{
@@ -84,20 +85,6 @@ const filteredImages = computed(() => {
     return image.name.toLowerCase().includes(query) || image.url.toLowerCase().includes(query)
   })
 })
-
-function formatSize(size: number) {
-  if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`
-  if (size >= 1024) return `${Math.round(size / 1024)} KB`
-  return `${size} B`
-}
-
-function formatDate(value: string) {
-  return new Date(value).toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  })
-}
 </script>
 
 <style scoped>

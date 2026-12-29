@@ -1,73 +1,25 @@
-export type ResumeBasic = {
-  name: string
-  birth: string
-  gender: string
-  politicalStatus: string
-  hometown: string
-  phone: string
-  email: string
-  avatar: string
-}
+import type { z } from 'zod'
+import type {
+  resumeBasicSchema,
+  resumeItemSchema,
+  resumeLayoutSchema,
+  resumeSectionPresentationSchema,
+  resumeSectionSchema
+} from '../../shared/resume'
 
-export type ResumeSectionItem = {
-  id: string
-  range: string
-  heading: string
-  badge: string
-  direction: string
-  secondary: string
-  tag: string
-  projectRole: string
-  intro: string
-  stack: string
-  bullets: string
-}
-
-export type ResumeSectionType =
-  | 'education'
-  | 'skills'
-  | 'project'
-  | 'experience'
-  | 'research'
-  | 'campus'
-
-export type ResumeSection = {
-  id: string
-  title: string
-  type: ResumeSectionType
-  items: ResumeSectionItem[]
-  sharedStack?: string
-  presentation?: ResumeSectionPresentation
-}
-
-export type ResumeBlockKey = 'heading' | 'secondary' | 'intro' | 'stack' | 'bullets'
-
-export type ResumeBlockConfig = {
-  key: ResumeBlockKey
-  visible: boolean
-  label: string
-  style?: 'tags' | 'text'
-}
-
-export type ResumeSectionPresentation = {
-  blocks: ResumeBlockConfig[]
-  projectBlocks?: ResumeBlockConfig[]
-}
+export type ResumeBasic = z.output<typeof resumeBasicSchema> & { avatar: string }
+export type ResumeSectionItem = z.output<typeof resumeItemSchema>
+export type ResumeSection = z.output<typeof resumeSectionSchema>
+export type ResumeSectionType = ResumeSection['type']
+export type ResumeSectionPresentation = z.output<typeof resumeSectionPresentationSchema>
+export type ResumeBlockConfig = ResumeSectionPresentation['blocks'][number]
+export type ResumeBlockKey = ResumeBlockConfig['key']
+export type ResumeLayout = z.output<typeof resumeLayoutSchema>
+export type ResumeTemplate = ResumeLayout['template']
 
 export type ResumeContent = {
   basic: ResumeBasic
   sections: ResumeSection[]
-}
-
-export type ResumeTemplate = 'classic' | 'modern'
-
-export type ResumeLayout = {
-  template: ResumeTemplate
-  sectionGap: number
-  lineHeight: number
-  pageMargin: number
-  verticalMargin: number
-  fontSize: number
 }
 
 export type ResumeDocument = {

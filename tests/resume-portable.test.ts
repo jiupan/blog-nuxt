@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { saveResumeSchema } from '../server/services/resumes/resume.schema'
 import type { ResumeDocument } from '../app/types/resume'
 import {
   createPortableResume,
@@ -97,6 +98,37 @@ describe('portable resume JSON', () => {
 
     expect(imported.content.sections[0]!.id).toBeTruthy()
     expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('fills omitted import fields but keeps required save fields strict', () => {
+    const file = createPortableResume(sampleResume())
+    const content = {
+      basic: { avatar: 'discard-me' },
+      sections: [{ title: '项目', type: 'project', items: [{}] }]
+    }
+    const imported = parsePortableResume({ ...file, content }, 'local-avatar')
+    expect(imported.content.basic).toMatchObject({ name: '', avatar: 'local-avatar' })
+    expect(imported.content.sections[0]?.items[0]).toMatchObject({ heading: '', badge: '', projectRole: '' })
+    expect(saveResumeSchema.safeParse({ ...file, content }).success).toBe(false)
+    expect(saveResumeSchema.parse(imported)).toEqual(imported)
+  })
+
+  it('applies the same field and layout limits to imported and saved resumes', () => {
+    const source = sampleResume()
+    const check = (valid: boolean) => {
+      const parse = () => parsePortableResume(createPortableResume(source))
+      if (valid) expect(parse).not.toThrow()
+      else expect(parse).toThrow()
+      expect(saveResumeSchema.safeParse(source).success).toBe(valid)
+    }
+    source.layout.pageMargin = 24
+    source.content.sections[0]!.items[0]!.heading = '文'.repeat(300)
+    check(true)
+    source.layout.pageMargin = 25
+    check(false)
+    source.layout.pageMargin = 24
+    source.content.sections[0]!.items[0]!.heading += '字'
+    check(false)
   })
 
   it('rejects unknown formats and versions', () => {

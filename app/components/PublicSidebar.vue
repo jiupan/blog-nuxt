@@ -166,7 +166,8 @@ const authorAvatar = computed(() => siteSettings.value.sidebar_author_avatar || 
 const authorAvatarIsVideo = computed(() => /\.(?:mp4|webm)(?:$|[?#])/i.test(authorAvatar.value))
 const avatarReady = ref(false)
 const avatarFailed = ref(false)
-const avatarMedia = ref<HTMLImageElement | HTMLVideoElement | null>(null)
+// The author card is rendered inside v-for, even when there is only one avatar.
+const avatarMedia = ref<Array<HTMLImageElement | HTMLVideoElement>>([])
 watch(authorAvatar, async () => {
   avatarReady.value = false
   avatarFailed.value = false
@@ -175,7 +176,7 @@ watch(authorAvatar, async () => {
 })
 onMounted(syncAvatarState)
 function syncAvatarState() {
-  const media = avatarMedia.value
+  const media = avatarMedia.value[0]
   if (!media) return
   // Cached images and video frames can load before hydration attaches listeners.
   if (media instanceof HTMLImageElement && media.complete) {
@@ -815,5 +816,9 @@ function hideBrokenImage(event: Event) {
   :deep(.info-card) {
     padding: 22px;
   }
+}
+
+@media (max-width: 768px) {
+  aside.public-sidebar { display: none; }
 }
 </style>

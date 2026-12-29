@@ -13,7 +13,7 @@
         @error="coverFailed = true"
       />
       <span v-if="badge && post.cover && !coverFailed" class="mobile-badge" aria-hidden="true">
-        <img :src="badge" alt="" loading="lazy" decoding="async">
+        <PostMemeImage :src="badge" />
       </span>
     </span>
     <div class="archive-copy">
@@ -48,6 +48,7 @@
             {{ formattedViews }}
           </span>
         </div>
+        <time v-if="homeCard && mobileDate" class="mobile-date">{{ mobileDate }}</time>
       </div>
     </div>
     <span class="archive-arrow" aria-hidden="true">
@@ -59,6 +60,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import PostCoverImage from './PostCoverImage.vue'
+import PostMemeImage from './PostMemeImage.vue'
 import { postPath } from '../utils/post-path'
 import type { PostSummary } from '~~/types/dto/post'
 import {
@@ -72,6 +74,7 @@ const props = defineProps<{
   post: PostSummary
   renderOffscreen?: boolean
   homeCard?: boolean
+  mobileDate?: string
   badge?: string
   latest?: boolean
 }>()
@@ -373,7 +376,7 @@ watch(() => props.post.cover, () => {
     white-space: normal;
   }
 }
-.mobile-badge, .mobile-category { display: none; }
+.mobile-badge, .mobile-category, .mobile-date { display: none; }
 @media (max-width: 768px) {
   .archive-item.home-card {
     display: block;
@@ -383,17 +386,24 @@ watch(() => props.post.cover, () => {
   }
   .home-card .archive-thumb { width: 100%; height: 170px; border-radius: 0; box-shadow: none; }
   .home-card .archive-copy { padding: 18px; }
-  .home-card .archive-copy h2 { display: block; white-space: normal; font-size: 18px; line-height: 1.45; }
-  .home-card .archive-summary { font-size: 14px; margin-top: 8px; }
-  .home-card .archive-summary-text { display: inline; }
-  .home-card :is(.archive-category-link, .archive-category-empty, .archive-summary-separator, .archive-arrow) { display: none; }
-  .home-card .archive-footer { margin-top: 14px; }
-  .home-card .archive-tags, .home-card .archive-meta { font-size: 12px; }
+  .home-card .archive-copy h2 { display: block; white-space: normal; font-size: 18px; line-height: 1.45; font-weight: 900; }
+  .home-card :is(.archive-summary, .archive-meta, .archive-arrow) { display: none; }
+  .home-card .archive-footer {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 18px;
+    color: var(--theme-text-muted);
+    font-size: 14px;
+  }
+  .home-card .archive-tags { display: contents; }
+  .home-card .archive-tags a { display: inline; color: var(--theme-text-muted); font-size: 14px; }
+  .home-card .mobile-date { display: inline; }
   .home-card .mobile-category {
     display: flex;
     gap: 12px;
-    margin-bottom: 8px;
-    color: var(--theme-text-muted);
+    margin-bottom: 10px;
+    color: var(--theme-text-faint);
     font-size: 12px;
     font-weight: 700;
   }
@@ -411,6 +421,5 @@ watch(() => props.post.cover, () => {
     overflow: hidden;
     pointer-events: none;
   }
-  .mobile-badge img { width: 100%; height: 100%; object-fit: contain; }
 }
 </style>

@@ -1,3 +1,4 @@
+import { getPublishedPostById } from '../posts/published-post.service'
 import { generateRelatedPosts } from '../ai/related-posts-ai.service'
 import { badRequest, fail } from '../../utils/api-error'
 import { buildRelatedPostCandidates, type CurrentPostForRelated } from './candidate.service'
@@ -20,4 +21,16 @@ export async function recommendRelatedPosts(input: CurrentPostForRelated) {
   }
 
   return { items, candidateCount: candidates.length }
+}
+
+export async function recommendForPublishedPost(postId: number) {
+  const post = await getPublishedPostById(postId)
+  return recommendRelatedPosts({
+    postId: post.id,
+    title: post.title,
+    summary: post.summary,
+    content: post.content,
+    categoryId: post.categoryId,
+    tagIds: post.tags.map(item => item.tagId)
+  })
 }

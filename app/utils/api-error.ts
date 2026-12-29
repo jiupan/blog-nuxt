@@ -20,7 +20,7 @@ export function getApiErrorMessage(error: unknown, options: ErrorMessageOptions 
   }
 
   const rawMessage = getApiErrorRawMessage(error)
-  const zodMessage = parseFirstZodIssueMessage(rawMessage)
+  const zodMessage = parseFirstZodIssue(rawMessage)?.message
 
   if (zodMessage) {
     return zodMessage
@@ -80,16 +80,20 @@ export function isUniqueConstraintMessage(message: string) {
   return message.includes('Unique constraint') || message.includes('P2002')
 }
 
-export function parseFirstZodIssueMessage(message: string) {
-  if (!message.trim().startsWith('[')) {
-    return ''
-  }
+export function parseFirstZodIssue(message: unknown) {
+  if (typeof message !== 'string' || !message.trim().startsWith('[')) return
 
   try {
-    const issues = JSON.parse(message)
-    const firstIssue = Array.isArray(issues) ? issues[0] : null
-    return typeof firstIssue?.message === 'string' ? firstIssue.message : ''
+    const issues: unknown = JSON.parse(message)
+    const issue = Array.isArray(issues) ? issues[0] : null
+    if (!issue || typeof issue !== 'object') return
+
+    const field: unknown = Array.isArray(issue.path) ? issue.path[0] : undefined
+    return {
+      field: typeof field === 'string' ? field : undefined,
+      message: typeof issue.message === 'string' ? issue.message : ''
+    }
   } catch {
-    return ''
+    return undefined
   }
 }

@@ -1,3 +1,4 @@
+import { relationTypes } from '~~/shared/post-relations'
 import { z } from 'zod'
 
 const nonEmptyString = z.string().trim().min(1)
@@ -16,13 +17,7 @@ export const aiSeoMetaSchema = z.object({
   seoDescription: nonEmptyString
 })
 
-export const aiRelatedPostTypeSchema = z.enum([
-  'PREREQUISITE',
-  'EXTENSION',
-  'SAME_TOPIC',
-  'PRACTICE',
-  'BACKGROUND'
-])
+export const aiRelatedPostTypeSchema = z.enum(relationTypes)
 
 export const aiRelatedPostsSchema = z.object({
   items: z.array(z.object({
@@ -56,9 +51,6 @@ export const aiBlogAnswerSchema = z.object({
   citationIds: z.array(positiveInteger).default([])
 })
 
-export type AiSummaryOutput = z.infer<typeof aiSummarySchema>
 export type AiSeoMetaOutput = z.infer<typeof aiSeoMetaSchema>
 export type AiRelatedPostsOutput = z.infer<typeof aiRelatedPostsSchema>
-export type AiWritingAssistantOutput = z.infer<typeof aiWritingAssistantSchema>
-export type AiSeoCheckAdviceOutput = z.infer<typeof aiSeoCheckAdviceSchema>
 export type AiBlogAnswerOutput = z.infer<typeof aiBlogAnswerSchema>

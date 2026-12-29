@@ -1,49 +1,10 @@
+import type { SiteInsightsResult } from '~~/types/dto/ai'
 import type { Category, Post, PostTag, Tag } from '@prisma/client'
 import { prisma } from '~~/server/utils/prisma'
 
 type InsightPost = Post & {
   category: Category | null
   tags: Array<PostTag & { tag: Tag }>
-}
-
-export type SiteInsightsResult = {
-  summary: {
-    totalPosts: number
-    publishedPosts: number
-    draftPosts: number
-    archivedPosts: number
-    totalViews: number
-    recent30Published: number
-  }
-  categories: Array<{
-    id: number
-    name: string
-    count: number
-    percentage: number
-  }>
-  tags: Array<{
-    id: number
-    name: string
-    count: number
-  }>
-  popularPosts: Array<{
-    id: number
-    title: string
-    slug: string
-    viewCount: number
-  }>
-  lowViewPosts: Array<{
-    id: number
-    title: string
-    slug: string
-    viewCount: number
-  }>
-  publishingTrend: Array<{
-    label: string
-    count: number
-  }>
-  insights: string[]
-  topicSuggestions: string[]
 }
 
 export async function getSiteInsights(): Promise<SiteInsightsResult> {

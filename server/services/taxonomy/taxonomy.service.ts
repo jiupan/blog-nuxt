@@ -1,69 +1,22 @@
 import { Prisma } from '@prisma/client'
-import { z } from 'zod'
-import { buildPublishedPostWhere } from '../posts/post-query.service'
 import { prisma } from '../../utils/prisma'
 import { normalizeSlug } from '../../utils/slug'
 import { badRequest, conflict, notFound } from '../../utils/api-error'
+import type { CreateCategoryInput, UpdateCategoryInput, CreateTagInput, UpdateTagInput } from './taxonomy.schema'
 
-const iconSchema = z
-  .string()
-  .regex(/^i-lucide-[a-z0-9-]+$/)
-  .optional()
-  .or(z.literal(''))
-
-export const createCategorySchema = z.object({
-  name: z.string().min(1),
-  slug: z.string().optional(),
-  icon: iconSchema,
-  isFeatured: z.boolean().optional()
-})
-
-export const updateCategorySchema = createCategorySchema.extend({
-  slug: z.string().min(1)
-})
-
-export const createTagSchema = z.object({
-  name: z.string().min(1),
-  slug: z.string().optional()
-})
-
-export const updateTagSchema = createTagSchema.extend({
-  slug: z.string().min(1)
-})
-
-export const listAdminTagsSchema = z.object({
-  search: z.string().trim().max(80).default(''),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(10).max(100).default(40)
-})
-
-export type CreateCategoryInput = z.infer<typeof createCategorySchema>
-export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>
-export type CreateTagInput = z.infer<typeof createTagSchema>
-export type UpdateTagInput = z.infer<typeof updateTagSchema>
-export type ListAdminTagsInput = z.infer<typeof listAdminTagsSchema>
-
-export function listAdminCategories() {
-  return prisma.category.findMany({
-    orderBy: [{ sort: 'asc' }, { id: 'asc' }],
-    include: { _count: { select: { posts: true } } }
-  })
-}
-
-export function listPublicCategories() {
-  return prisma.category.findMany({
-    orderBy: [{ sort: 'asc' }, { id: 'asc' }],
-    include: {
-      _count: {
-        select: {
-          posts: {
-            where: buildPublishedPostWhere()
-          }
-        }
-      }
-    }
-  })
-}
+export {
+  createCategorySchema,
+  updateCategorySchema,
+  createTagSchema,
+  updateTagSchema,
+  listAdminTagsSchema,
+  type CreateCategoryInput,
+  type UpdateCategoryInput,
+  type CreateTagInput,
+  type UpdateTagInput,
+  type ListAdminTagsInput
+} from './taxonomy.schema'
+export { listAdminCategories, listPublicCategories, listAdminTags, listAllAdminTags, listPublicTags } from './taxonomy-query.service'
 
 export async function createCategory(input: CreateCategoryInput) {
   const last = await prisma.category.aggregate({ _max: { sort: true } })
@@ -129,60 +82,6 @@ export async function deleteCategory(id: number) {
 
     throw error
   }
-}
-
-export async function listAdminTags(input: ListAdminTagsInput) {
-  const where: Prisma.TagWhereInput = input.search
-    ? {
-        OR: [
-          { name: { contains: input.search, mode: 'insensitive' } },
-          { slug: { contains: input.search, mode: 'insensitive' } }
-        ]
-      }
-    : {}
-  const [total, items] = await prisma.$transaction([
-    prisma.tag.count({ where }),
-    prisma.tag.findMany({
-      where,
-      orderBy: [{ sort: 'asc' }, { id: 'asc' }],
-      skip: (input.page - 1) * input.pageSize,
-      take: input.pageSize,
-      include: { _count: { select: { posts: true } } }
-    })
-  ])
-  return {
-    items,
-    pagination: {
-      page: input.page,
-      pageSize: input.pageSize,
-      total,
-      hasMore: input.page * input.pageSize < total
-    }
-  }
-}
-
-export function listAllAdminTags() {
-  return prisma.tag.findMany({
-    orderBy: [{ sort: 'asc' }, { id: 'asc' }],
-    include: { _count: { select: { posts: true } } }
-  })
-}
-
-export function listPublicTags() {
-  return prisma.tag.findMany({
-    orderBy: [{ sort: 'asc' }, { id: 'asc' }],
-    include: {
-      _count: {
-        select: {
-          posts: {
-            where: {
-              post: buildPublishedPostWhere()
-            }
-          }
-        }
-      }
-    }
-  })
 }
 
 export async function createTag(input: CreateTagInput) {

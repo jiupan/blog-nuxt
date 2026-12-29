@@ -1,3 +1,4 @@
+import { buildPublishedPostWhere } from '../posts/post-visibility'
 import { prepareArticleChatTurn } from './article-chat-turn'
 import { createHash, randomUUID } from 'node:crypto'
 import type { H3Event } from 'h3'
@@ -92,7 +93,23 @@ export async function deleteArticleConversation(event: H3Event, slug: string, co
   await prisma.articleChatConversation.delete({ where: { id: conversationId } })
 }
 
-export async function sendArticleChatMessage(event: H3Event, slug: string, input: z.infer<typeof articleChatInputSchema>) {
+type ArticleChatInput = z.infer<typeof articleChatInputSchema>
+type StreamOptions = {
+  signal?: AbortSignal
+  onMeta: (data: { conversation: { id: number, postId: number }, userMessage: ReturnType<typeof toMessageDto> }) => void | Promise<void>
+  onDelta: (text: string) => void | Promise<void>
+}
+
+export async function sendArticleChatMessage(event: H3Event, slug: string, input: ArticleChatInput) {
+  return runArticleTurn(event, slug, input)
+}
+
+export async function streamArticleChatMessage(event: H3Event, slug: string, input: ArticleChatInput, options: StreamOptions) {
+  const { conversation, assistantMessage } = await runArticleTurn(event, slug, input, options)
+  return { conversation, assistantMessage }
+}
+
+async function runArticleTurn(event: H3Event, slug: string, input: ArticleChatInput, options?: StreamOptions) {
   const startedAt = performance.now()
   const [post, identity, settings] = await Promise.all([requirePublishedPost(slug), resolveIdentity(event), getKnowledgeRuntimeSettings()])
   assertArticleRateLimit(event, settings.ipHourlyLimit)
@@ -104,62 +121,28 @@ export async function sendArticleChatMessage(event: H3Event, slug: string, input
       where: { conversationId: conversation.id, status: 'COMPLETED', ...(input.retryMessageId ? { id: { lt: input.retryMessageId } } : {}) }, orderBy: { createdAt: 'desc' }, take: 6
     }).then(items => items.reverse())
     const userMessage = await prepareArticleChatTurn(conversation.id, input)
+    const meta = { conversation: { id: conversation.id, postId: post.id }, userMessage: toMessageDto(userMessage) }
+    if (options) await options.onMeta(meta)
     const retrievalQuery = buildRetrievalQuery(history, input.message)
     try {
       const results = await searchPostChunks({ query: retrievalQuery, postId: post.id, limit: settings.topK })
       const contextualQuestion = buildContextualQuestion(history, input.message)
-      const answer = await answerBlogFromResults(contextualQuestion, results, settings)
+      const answer = options
+        ? await streamBlogAnswerFromResults(contextualQuestion, results, settings, { signal: options.signal, onDelta: options.onDelta })
+        : await answerBlogFromResults(contextualQuestion, results, settings)
       const assistantMessage = await prisma.articleChatMessage.create({
         data: { conversationId: conversation.id, role: 'ASSISTANT', content: answer.answer, citations: answer.citations, durationMs: Math.round(performance.now() - startedAt) }
       })
       await prisma.articleChatConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } })
-      return {
-        conversation: { id: conversation.id, postId: post.id },
-        userMessage: toMessageDto(userMessage),
-        assistantMessage: toMessageDto(assistantMessage)
-      }
+      return { ...meta, assistantMessage: toMessageDto(assistantMessage) }
     } catch (error) {
+      // 流式请求通过事件返回错误，不写入失败消息。
+      if (options) throw error
       await prisma.articleChatMessage.create({
         data: { conversationId: conversation.id, role: 'ASSISTANT', content: '回答生成失败', status: 'FAILED', error: error instanceof Error ? error.message.slice(0, 2000) : '未知错误', durationMs: Math.round(performance.now() - startedAt) }
       }).catch(() => null)
       throw error
     }
-  })
-}
-
-export async function streamArticleChatMessage(
-  event: H3Event,
-  slug: string,
-  input: z.infer<typeof articleChatInputSchema>,
-  options: {
-    signal?: AbortSignal
-    onMeta: (data: { conversation: { id: number, postId: number }, userMessage: ReturnType<typeof toMessageDto> }) => void | Promise<void>
-    onDelta: (text: string) => void | Promise<void>
-  }
-) {
-  const startedAt = performance.now()
-  const [post, identity, settings] = await Promise.all([requirePublishedPost(slug), resolveIdentity(event), getKnowledgeRuntimeSettings()])
-  assertArticleRateLimit(event, settings.ipHourlyLimit)
-  return withUsageLedger(event, ledgerIdentity(identity), articleChatFeature, settings.dailyUserLimit, async () => {
-    const conversation = input.conversationId
-      ? await requireOwnedConversation(input.conversationId, post.id, identity)
-      : await getOrCreateConversation(post.id, identity)
-    const history = await prisma.articleChatMessage.findMany({
-      where: { conversationId: conversation.id, status: 'COMPLETED', ...(input.retryMessageId ? { id: { lt: input.retryMessageId } } : {}) }, orderBy: { createdAt: 'desc' }, take: 6
-    }).then(items => items.reverse())
-    const userMessage = await prepareArticleChatTurn(conversation.id, input)
-    await options.onMeta({ conversation: { id: conversation.id, postId: post.id }, userMessage: toMessageDto(userMessage) })
-
-    const results = await searchPostChunks({ query: buildRetrievalQuery(history, input.message), postId: post.id, limit: settings.topK })
-    const answer = await streamBlogAnswerFromResults(buildContextualQuestion(history, input.message), results, settings, {
-      signal: options.signal,
-      onDelta: options.onDelta
-    })
-    const assistantMessage = await prisma.articleChatMessage.create({
-      data: { conversationId: conversation.id, role: 'ASSISTANT', content: answer.answer, citations: answer.citations, durationMs: Math.round(performance.now() - startedAt) }
-    })
-    await prisma.articleChatConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } })
-    return { conversation: { id: conversation.id, postId: post.id }, assistantMessage: toMessageDto(assistantMessage) }
   })
 }
 
@@ -197,7 +180,7 @@ function assertArticleRateLimit(event: H3Event, ipHourlyLimit: number) {
 }
 
 async function requirePublishedPost(slug: string) {
-  const post = await prisma.post.findFirst({ where: { slug, status: 'PUBLISHED', publishedAt: { lte: new Date() } }, select: { id: true, title: true } })
+  const post = await prisma.post.findFirst({ where: buildPublishedPostWhere({ slug }), select: { id: true, title: true } })
   if (!post) throw notFound('文章不存在')
   return post
 }

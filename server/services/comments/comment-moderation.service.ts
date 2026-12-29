@@ -1,3 +1,4 @@
+import type { AdminCommentModerationPayload } from '~~/types/dto/comment'
 import { Prisma, type CommentStatus } from '@prisma/client'
 import type { H3Event } from 'h3'
 import { conflict, notFound } from '../../utils/api-error'
@@ -25,12 +26,6 @@ const ACTION_RULES = {
   delete: { target: 'DELETED' as CommentStatus, from: ['PENDING', 'VISIBLE', 'HIDDEN'] as CommentStatus[], audit: COMMENT_AUDIT_ACTIONS.delete }
 }
 
-export type ModerateCommentOutcome = {
-  id: number
-  status: CommentStatus
-  unchanged: boolean
-}
-
 /**
  * 管理员审核。
  *
@@ -44,7 +39,7 @@ export async function moderateComment(
   event: H3Event,
   commentId: number,
   input: ModerateCommentInput
-): Promise<ModerateCommentOutcome> {
+): Promise<AdminCommentModerationPayload> {
   const operator = await requireAdmin(event)
   const secret = resolveCommentSecret(event)
   const context = getCommentAuditContext(event, secret)

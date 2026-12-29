@@ -56,6 +56,14 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+it('counts Unicode code points at the guest name and comment limits', () => {
+  const guest = { ...input, identityMode: 'GUEST', displayName: '😀'.repeat(24), body: '😀'.repeat(2000) }
+  expect(createCommentSchema.safeParse(guest).success).toBe(true)
+  expect(createCommentSchema.safeParse({ ...guest, displayName: '😀' }).success).toBe(false)
+  expect(createCommentSchema.safeParse({ ...guest, displayName: guest.displayName + 'a' }).success).toBe(false)
+  expect(createCommentSchema.safeParse({ ...guest, body: guest.body + 'a' }).success).toBe(false)
+})
+
 it('uses the current account identity and replays identical submissions without charging quota again', async () => {
   const { event } = request()
   const created = await createComment(event, 1, input)

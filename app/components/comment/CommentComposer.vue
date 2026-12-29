@@ -95,7 +95,7 @@ import {
   COMMENT_NAME_MAX_LENGTH,
   COMMENT_NAME_MIN_LENGTH,
   countCommentCodePoints
-} from '~/utils/comment'
+} from '~~/shared/comment'
 
 const props = defineProps<{
   /** root 是文章下的主编辑器，reply 是楼中楼的回复框。 */

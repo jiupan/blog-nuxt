@@ -1,26 +1,16 @@
-import { generateBlogAnswer } from '~~/server/utils/ai'
-import { generateBlogAnswerStream } from '~~/server/services/ai/blog-answer.service'
+import { generateBlogAnswer, generateBlogAnswerStream } from '../ai/blog-answer.service'
 import { searchPostChunks, type RagSearchResult } from './retrieval.service'
-import { getKnowledgeRuntimeSettings } from '~~/server/services/settings/settings.service'
-import type { KnowledgeRuntimeSettings } from '~~/server/services/settings/settings.service'
+import { getKnowledgeRuntimeSettings, type KnowledgeRuntimeSettings } from '../settings/settings.service'
+import type { BlogAskCitation, BlogAskRelatedPost, BlogAskResult } from '~~/types/dto/ai'
 
-export type BlogAskCitation = {
-  referenceId?: number
-  chunkId?: number
-  sourceType: 'POST' | 'FILE'
-  postId?: number
-  knowledgeFileId?: number
-  title: string
-  slug: string
-  headingPath?: string | null
-  excerpt: string
-  pageNumber?: number | null
-}
+export type { BlogAskCitation, BlogAskRelatedPost, BlogAskResult } from '~~/types/dto/ai'
+
+type AnswerSettings = Pick<KnowledgeRuntimeSettings, 'contextLimit' | 'noAnswerPrompt'> & Partial<Pick<KnowledgeRuntimeSettings, 'systemPrompt'>>
 
 export async function streamBlogAnswerFromResults(
   question: string,
   results: RagSearchResult[],
-  settings: Pick<KnowledgeRuntimeSettings, 'contextLimit' | 'noAnswerPrompt'>,
+  settings: AnswerSettings,
   options: { signal?: AbortSignal, onDelta: (text: string) => void | Promise<void> }
 ) {
   const sources = normalizeSources(results, settings.contextLimit)
@@ -28,44 +18,20 @@ export async function streamBlogAnswerFromResults(
     await options.onDelta(settings.noAnswerPrompt)
     return { answer: settings.noAnswerPrompt, citations: [] as BlogAskCitation[] }
   }
-  const answer = await generateBlogAnswerStream(question, sources.map((source, index) => ({
-    sourceId: index + 1,
-    title: source.title,
-    slug: source.slug,
-    headingPath: [source.headingPath, source.pageNumber ? `第 ${source.pageNumber} 页` : ''].filter(Boolean).join(' / ') || null,
-    excerpt: source.excerpt
-  })), options)
+  const answer = await generateBlogAnswerStream(question, answerSources(sources), options, settings.systemPrompt)
   const referenceIds = new Set([...answer.matchAll(/\[ref:(\d{1,5})\]/g)].map(match => Number(match[1])))
   return {
     answer,
     citations: [...referenceIds].flatMap((referenceId): BlogAskCitation[] => {
       const source = sources[referenceId - 1]
       if (!source) return []
-      return [{
-        referenceId, chunkId: source.chunkId,
-        postId: source.postId, sourceType: source.sourceType, knowledgeFileId: source.knowledgeFileId,
-        title: source.title, slug: source.slug, headingPath: source.headingPath,
-        excerpt: source.excerpt, pageNumber: source.pageNumber
-      }]
+      return [{ referenceId, chunkId: source.chunkId, ...toCitation(source) }]
     })
   }
 }
 
-export type BlogAskRelatedPost = {
-  id: number
-  title: string
-  slug: string
-  summary?: string | null
-}
-
-export type BlogAskResult = {
-  answer: string
-  citations: BlogAskCitation[]
-  relatedPosts: BlogAskRelatedPost[]
-}
-
-export async function askBlog(question: string, includePrivateFiles = false): Promise<BlogAskResult> {
-  const settings = await getKnowledgeRuntimeSettings()
+export async function askBlog(question: string, includePrivateFiles = false, runtimeSettings?: KnowledgeRuntimeSettings): Promise<BlogAskResult> {
+  const settings = runtimeSettings ?? await getKnowledgeRuntimeSettings()
   const results = await searchPostChunks({
     includePrivateFiles,
     query: question,
@@ -77,7 +43,7 @@ export async function askBlog(question: string, includePrivateFiles = false): Pr
 export async function answerBlogFromResults(
   question: string,
   results: RagSearchResult[],
-  runtimeSettings?: Pick<KnowledgeRuntimeSettings, 'contextLimit' | 'noAnswerPrompt'>
+  runtimeSettings?: AnswerSettings
 ): Promise<BlogAskResult> {
   const settings = runtimeSettings ?? await getKnowledgeRuntimeSettings()
   const sources = normalizeSources(results, settings.contextLimit)
@@ -90,13 +56,7 @@ export async function answerBlogFromResults(
     }
   }
 
-  const answer = await generateBlogAnswer(question, sources.map((source, index) => ({
-    sourceId: index + 1,
-    title: source.title,
-    slug: source.slug,
-    headingPath: [source.headingPath, source.pageNumber ? `第 ${source.pageNumber} 页` : ''].filter(Boolean).join(' / ') || null,
-    excerpt: source.excerpt
-  })))
+  const answer = await generateBlogAnswer(question, answerSources(sources), settings.systemPrompt)
 
   const noGrounding = answer.answer.includes('没有找到足够依据')
   const citedSources = noGrounding
@@ -109,16 +69,7 @@ export async function answerBlogFromResults(
 
   return {
     answer: answer.answer,
-    citations: citedSources.map((source) => ({
-      postId: source.postId,
-      sourceType: source.sourceType,
-      knowledgeFileId: source.knowledgeFileId,
-      title: source.title,
-      slug: source.slug,
-      headingPath: source.headingPath,
-      excerpt: source.excerpt,
-      pageNumber: source.pageNumber
-    })),
+    citations: citedSources.map(toCitation),
     relatedPosts: noGrounding ? [] : buildRelatedPosts(citedSources.length ? citedSources : sources)
   }
 }
@@ -180,4 +131,27 @@ function trimText(value: string, maxLength: number) {
   }
 
   return `${text.slice(0, maxLength)}...`
+}
+
+function answerSources(sources: RagSearchResult[]) {
+  return sources.map((source, index) => ({
+    sourceId: index + 1,
+    title: source.title,
+    slug: source.slug,
+    headingPath: [source.headingPath, source.pageNumber ? `第 ${source.pageNumber} 页` : ''].filter(Boolean).join(' / ') || null,
+    excerpt: source.excerpt
+  }))
+}
+
+function toCitation(source: RagSearchResult): BlogAskCitation {
+  return {
+    postId: source.postId,
+    sourceType: source.sourceType,
+    knowledgeFileId: source.knowledgeFileId,
+    title: source.title,
+    slug: source.slug,
+    headingPath: source.headingPath,
+    excerpt: source.excerpt,
+    pageNumber: source.pageNumber
+  }
 }

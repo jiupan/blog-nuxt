@@ -146,5 +146,4 @@ export const settingsInputSchema = z.object({
   rag_ip_hourly_limit: z.string().optional()
 }).strict()
 
-export type SettingsInput = z.infer<typeof settingsInputSchema>
 export type PublicSettingsMap = Pick<SettingsMap, typeof publicSettingKeys[number]>

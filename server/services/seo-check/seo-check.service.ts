@@ -1,3 +1,5 @@
+import type { SeoCheckIssue, SeoCheckResult } from '~~/types/dto/ai'
+
 export type SeoCheckInput = {
   title: string
   summary?: string | null
@@ -8,27 +10,7 @@ export type SeoCheckInput = {
   seoDescription?: string | null
 }
 
-export type SeoCheckIssueType = 'error' | 'warning' | 'success'
-
-export type SeoCheckIssue = {
-  key: string
-  type: SeoCheckIssueType
-  title: string
-  description: string
-}
-
-export type SeoRuleCheckResult = {
-  score: number
-  issues: SeoCheckIssue[]
-  stats: {
-    wordCount: number
-    h2Count: number
-    imageCount: number
-    missingAltCount: number
-    internalLinkCount: number
-    externalLinkCount: number
-  }
-}
+export type SeoRuleCheckResult = Omit<SeoCheckResult, 'advice'>
 
 export function runSeoRuleCheck(input: SeoCheckInput): SeoRuleCheckResult {
   const issues: SeoCheckIssue[] = []

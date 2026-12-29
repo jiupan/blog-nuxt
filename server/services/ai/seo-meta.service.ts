@@ -1,9 +1,9 @@
 import { requestAiChatJson } from './client'
 import { parseSeoMetaResult } from './parsers'
 import { buildSeoMetaPrompt } from './prompts'
-import type { SeoMetaResult, SummaryPost } from './types'
+import type { SeoMetaResult, AiPostInput } from './types'
 
-export async function generateSeoMeta(post: SummaryPost): Promise<SeoMetaResult> {
+export async function generateSeoMeta(post: AiPostInput): Promise<SeoMetaResult> {
   const input = buildSeoMetaPrompt(post)
   const text = await requestAiChatJson({
     failureMessage: 'AI SEO 信息生成失败',

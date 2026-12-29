@@ -1,33 +1,4 @@
-export type LinkCheckStatus = 'OK' | 'REDIRECT' | 'BROKEN' | 'TIMEOUT' | 'BLOCKED' | 'UNKNOWN'
-
-export type ExtractedExternalLink = {
-  url: string
-  text?: string
-  line: number
-}
-
-export type LinkCheckItem = ExtractedExternalLink & {
-  status: LinkCheckStatus
-  statusCode?: number
-  finalUrl?: string
-  error?: string
-  checkedAt: string
-}
-
-export type LinkCheckSummary = {
-  total: number
-  ok: number
-  redirect: number
-  broken: number
-  timeout: number
-  blocked: number
-  unknown: number
-}
-
-export type LinkCheckResult = {
-  summary: LinkCheckSummary
-  items: LinkCheckItem[]
-}
+import type { ExtractedExternalLink, LinkCheckItem, LinkCheckResult, LinkCheckStatus, LinkCheckSummary } from '~~/types/dto/ai'
 
 const maxLinksPerCheck = 30
 const requestTimeoutMs = 8000

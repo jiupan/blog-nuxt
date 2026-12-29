@@ -563,9 +563,6 @@ function resetDraft() {
   background: #f8fafc;
   opacity: 0.68;
 }
-.module-grip {
-  color: #697386;
-}
 .module-icon {
   width: 42px;
   height: 42px;
@@ -707,18 +704,6 @@ function resetDraft() {
 .preview-hint svg {
   flex: 0 0 15px;
   width: 15px;
-}
-.save-success {
-  color: #059669;
-  font-size: 13px;
-  font-weight: 700;
-}
-.save-error {
-  max-width: 320px;
-  color: #dc2626;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.4;
 }
 @media (max-width: 1000px) {
   .sidebar-editor-layout {

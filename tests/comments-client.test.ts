@@ -152,6 +152,21 @@ describe('comment request lifecycle', () => {
 })
 
 describe('comment editor snapshots', () => {
+  it('keeps existing drafts isolated by post, author identity and reply target', () => {
+    const postId = ref(1)
+    const drafts = createPostCommentsContext({ postId, postSlug: ref('demo') })
+    const draft = { body: '未发送的回复', requestId: 'previous-request' }
+    sessionStorage.setItem('blog-comment-draft:1:guest-named:12', JSON.stringify(draft))
+    expect(drafts.readDraft('guest-named', 12)).toMatchObject(draft)
+    expect(drafts.readDraft('guest-anonymous', 12)).toBeNull()
+    expect(drafts.readDraft('guest-named', null)).toBeNull()
+    postId.value = 2
+    expect(drafts.readDraft('guest-named', 12)).toBeNull()
+    drafts.clearDraft('guest-named', 12)
+    postId.value = 1
+    expect(drafts.readDraft('guest-named', 12)).toMatchObject(draft)
+  })
+
   it('opens a floating picker and dismisses it with outside clicks or Escape', async () => {
     holder.context = context()
     const el = mount(CommentComposer, { variant: 'root' })

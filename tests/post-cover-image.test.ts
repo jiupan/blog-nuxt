@@ -3,6 +3,7 @@ import { createApp, defineComponent, h, nextTick, ref } from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PostCoverImage from '../app/components/PostCoverImage.vue'
+import PostMemeImage from '../app/components/PostMemeImage.vue'
 import ArchivePostCard from '../app/components/ArchivePostCard.vue'
 
 let dispose: (() => void) | undefined
@@ -101,6 +102,43 @@ it('keeps a cached offscreen cover hidden until its first viewport entry', async
   notifyIntersection(false)
   notifyIntersection(true)
   expect(loaded).toHaveBeenCalledOnce()
+})
+
+it('offers mobile animations only for local meme previews and falls back on load error', async () => {
+  const src = ref('/uploads/memes/test.gif?preview=96')
+  const host = document.createElement('div')
+  const app = createApp({ render: () => h(PostMemeImage, { src: src.value }) })
+  app.mount(host)
+  dispose = () => app.unmount()
+  const source = () => host.querySelector('source')
+  expect(source()?.getAttribute('media')).toBe('(max-width: 768px) and (prefers-reduced-motion: no-preference)')
+  expect(source()?.getAttribute('srcset')).toBe('/uploads/memes/test.gif')
+  host.querySelector('img')!.dispatchEvent(new Event('error'))
+  await nextTick()
+  expect(source()).toBeNull()
+  expect(host.querySelector('img')?.getAttribute('src')).toBe(src.value)
+  src.value = '/uploads/memes/another.webp?preview=96'
+  await nextTick()
+  expect(source()?.getAttribute('srcset')).toBe('/uploads/memes/another.webp')
+  for (const url of ['/uploads/memes/photo.jpg?preview=96', 'https://example.org/a.gif?preview=96']) {
+    src.value = url
+    await nextTick()
+    expect(source()).toBeNull()
+    expect(host.querySelector('img')?.getAttribute('src')).toBe(url)
+  }
+})
+
+it('falls back when an animated badge failed before hydration', async () => {
+  vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(0)
+  const host = document.createElement('div')
+  const src = '/uploads/memes/test.gif?preview=96'
+  const app = createApp(PostMemeImage, { src })
+  app.mount(host)
+  dispose = () => app.unmount()
+  await nextTick()
+  expect(host.querySelector('source')).toBeNull()
+  expect(host.querySelector('img')?.getAttribute('src')).toBe(src)
 })
 
 it('keeps the title and summary usable while a cover loads or fails', async () => {

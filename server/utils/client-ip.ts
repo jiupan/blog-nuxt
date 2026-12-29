@@ -61,14 +61,6 @@ export function getTrustedClientIp(
 }
 
 /**
- * IP 的 HMAC 摘要，用于限流桶的 keyHash。
- * 原始 IP 不入库、不入日志；相同 IP 在同一密钥下得到稳定摘要。
- */
-export function hashClientIp(ip: string, secret: string): string {
-  return hashRateKey(secret, 'ip', ip)
-}
-
-/**
  * 限流桶 key 的 HMAC 摘要。
  *
  * 账号 id、访客凭证摘要、IP 都不直接落库，统一用服务端密钥加域分隔符做 HMAC。

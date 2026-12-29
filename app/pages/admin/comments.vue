@@ -238,6 +238,7 @@
 <script setup lang="ts">
 import type {
   AdminCommentListItem,
+  AdminCommentModerationPayload,
   AdminCommentStatsPayload,
   CommentStatusPayload,
   PostSummary
@@ -371,7 +372,7 @@ async function moderate(comment: AdminCommentListItem, action: 'approve' | 'hide
 
   actionId.value = comment.id
   try {
-    const result = await $fetch<{ data: { id: number, status: CommentStatusPayload, unchanged: boolean } }>(
+    const result = await $fetch<{ data: AdminCommentModerationPayload }>(
       `/api/admin/comments/${comment.id}`,
       {
         method: 'PUT',

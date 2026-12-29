@@ -25,8 +25,12 @@ function historyIndex(): number | undefined {
   return typeof position === 'number' ? position : undefined
 }
 
+function hasKeyboardFocus() {
+  return !document.documentElement.hasAttribute('data-touch-input') && !!document.activeElement?.matches(':focus-visible')
+}
+
 export function rememberLeavingPage(router: Router, to: RouteLocationNormalized) {
-  if (document.activeElement?.matches(':focus-visible')) keyboardRoutes.add(to)
+  if (hasKeyboardFocus()) keyboardRoutes.add(to)
 
   const page = pages.get(router)
   if (page?.historyIndex === undefined || !page.element.isConnected) return
@@ -92,7 +96,7 @@ export function navigateScroll(
   onReady?: RouteScroll['onReady']
 ) {
   if (router.currentRoute.value !== to) return
-  const request = { to, savedPosition, keyboard: keyboardRoutes.has(to) || !!document.activeElement?.matches(':focus-visible'), onReady }
+  const request = { to, savedPosition, keyboard: keyboardRoutes.has(to) || hasKeyboardFocus(), onReady }
   const page = pages.get(router)
   if (page?.path === to.path && page.element.isConnected) {
     requests.delete(router)
