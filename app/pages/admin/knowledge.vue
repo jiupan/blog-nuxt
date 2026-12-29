@@ -918,9 +918,8 @@
 </template>
 
 <script setup lang="ts">
-import { useAdminUnsavedChanges } from '~/composables/useAdminUnsavedChanges'
 import type { ApiResult, PaginationPayload } from '~~/types/api'
-import { aiSecretKeys, embeddingDimensions, type AiRuntimeValues, type AiSecretKey, type AiSecretStatuses } from '~~/types/dto/settings'
+import { embeddingDimensions } from '~~/types/dto/settings'
 import type {
   KnowledgeDocumentItem,
   KnowledgeFileItem,
@@ -928,12 +927,24 @@ import type {
   KnowledgeOverview,
   RagQueryLog
 } from '~~/types/dto/knowledge'
-import { getApiErrorMessage } from '~/utils/api-error'
+import { useKnowledgeConfig, type KnowledgeSettingsPayload } from '~/composables/admin/useKnowledgeConfig'
+import { useKnowledgeSources } from '~/composables/admin/useKnowledgeSources'
+import { useKnowledgeRetrieval } from '~/composables/admin/useKnowledgeRetrieval'
+import {
+  number,
+  formatTime,
+  documentStatusLabel,
+  jobStatusLabel,
+  queryStatusLabel,
+  jobTypeLabel,
+  statusTone,
+  formatBytes,
+  fileIcon
+} from '~/utils/admin/knowledge-display'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 const route = useRoute()
 const router = useRouter()
-const toast = useToast()
 const tabs = [
   { label: '概览', value: 'overview', icon: 'i-lucide-layout-dashboard' },
   { label: '文章', value: 'content', icon: 'i-lucide-newspaper' },
@@ -1010,109 +1021,55 @@ const {
   refresh: refreshQueries
 } = await useFetch<ApiResult<RagQueryLog[]>>('/api/admin/knowledge/queries')
 const queryLogs = computed(() => queryData.value?.data || [])
-const configForm = reactive({
-  ai_base_url: 'https://api.deepseek.com',
-  ai_model: 'deepseek-v4-flash',
-  ai_embedding_base_url: 'https://api.openai.com/v1',
-  ai_embedding_model: 'text-embedding-3-small',
-  ai_rerank_enabled: 'false',
-  ai_rerank_base_url: 'https://api.cohere.com/v2',
-  ai_rerank_model: 'rerank-v3.5',
-  ai_rerank_top_n: '8',
-  rag_top_k: '10',
-  rag_context_limit: '8',
-  rag_system_prompt: '',
-  rag_no_answer_prompt: '',
-  rag_daily_user_limit: '20',
-  rag_ip_hourly_limit: '60'
-})
-type KnowledgeSettingsPayload = typeof configForm & {
-  aiSecretStatus: AiSecretStatuses
-  aiRuntime: AiRuntimeValues
-}
-const savedConfig = shallowRef({ ...configForm })
+
 const {
   data: settingsData,
   error: configError,
   refresh: refreshConfig
 } = await useFetch<ApiResult<KnowledgeSettingsPayload>>('/api/admin/knowledge/config')
-const invalidDimensions = computed(() => {
-  const runtime = settingsData.value?.data.aiRuntime.ai_embedding_dimensions
-  return runtime && runtime.value !== embeddingDimensions ? runtime : undefined
-})
-
-function loadConfig(settings: KnowledgeSettingsPayload) {
-  for (const key of Object.keys(configForm) as (keyof typeof configForm)[]) {
-    configForm[key] = settings[key] ?? configForm[key]
-  }
-  savedConfig.value = { ...configForm }
-}
-
-if (settingsData.value?.data) loadConfig(settingsData.value.data)
-const emptySecretDrafts: Record<AiSecretKey, string | null> = {
-  ai_api_key: '',
-  ai_embedding_api_key: '',
-  ai_rerank_api_key: ''
-}
-const secretDrafts = reactive({ ...emptySecretDrafts })
-type KnowledgeDetail = KnowledgeDocumentItem & {
-  chunks: Array<{
-    id: number
-    chunkIndex: number
-    headingPath?: string | null
-    content: string
-    tokenCount: number
-  }>
-}
-type KnowledgeFileDetail = KnowledgeFileItem & {
-  chunks: Array<{
-    id: number
-    chunkIndex: number
-    headingPath?: string | null
-    pageNumber?: number | null
-    content: string
-    tokenCount: number
-  }>
-}
-type RetrievalResult = {
-  results: Array<{
-    chunkId: number
-    sourceType: 'POST' | 'FILE'
-    chunkIndex: number
-    title: string
-    score: number
-    headingPath?: string | null
-    pageNumber?: number | null
-    excerpt: string
-  }>
-  answer?: {
-    answer: string
-    citations: Array<{
-      sourceType: 'POST' | 'FILE'
-      postId?: number
-      knowledgeFileId?: number
-      title: string
-      headingPath?: string | null
-      pageNumber?: number | null
-    }>
-  } | null
-  metrics: { retrievalMs: number; modelMs: number; durationMs: number }
-}
-const syncingAll = ref(false)
-const syncingPostId = ref<number | null>(null)
-const selectedDocument = ref<KnowledgeDetail | null>(null)
-const knowledgeFileInput = ref<HTMLInputElement | null>(null)
-const uploadingFile = ref(false)
-const visibilityFileId = ref<number | null>(null)
-const syncingFileId = ref<number | null>(null)
-const selectedFile = ref<KnowledgeFileDetail | null>(null)
-const retrievalQuery = ref('')
-const retrievalTopK = ref(10)
-const generateAnswer = ref(true)
-const testingRetrieval = ref(false)
-const retrievalResult = ref<RetrievalResult | null>(null)
-const savingConfig = ref(false)
-const configSaveError = ref('')
+const {
+  configForm,
+  secretDrafts,
+  invalidDimensions,
+  savingConfig,
+  configSaveError,
+  configTabs,
+  changedConfigTabs,
+  activeConfigTab,
+  currentConfigTab,
+  configDirty,
+  resetConfig,
+  saveConfig,
+  reloadConfig
+} = useKnowledgeConfig(settingsData, configError, refreshConfig)
+const {
+  syncingAll,
+  syncingPostId,
+  selectedDocument,
+  knowledgeFileInput,
+  uploadingFile,
+  visibilityFileId,
+  syncingFileId,
+  selectedFile,
+  syncAll,
+  syncPost,
+  disablePost,
+  showDocument,
+  toggleFileVisibility,
+  uploadKnowledgeFile,
+  showKnowledgeFile,
+  syncKnowledgeFile,
+  removeKnowledgeFile,
+  selectedChunks
+} = useKnowledgeSources(refreshAll, refreshFiles)
+const {
+  retrievalQuery,
+  retrievalTopK,
+  generateAnswer,
+  testingRetrieval,
+  retrievalResult,
+  runRetrieval
+} = useKnowledgeRetrieval()
 const statusOptions = [
   { label: '全部状态', value: '__all__' },
   ...['PENDING', 'SYNCING', 'SYNCED', 'STALE', 'FAILED', 'DISABLED'].map((value) => ({
@@ -1124,45 +1081,6 @@ const booleanOptions = [
   { label: '关闭', value: 'false' },
   { label: '开启', value: 'true' }
 ]
-const configTabs = [
-  {
-    label: '对话模型',
-    value: 'chat',
-    icon: 'i-lucide-message-square-text',
-    keys: ['ai_base_url', 'ai_model', 'ai_api_key'],
-    description: '用于知识库问答以及摘要、SEO、写作助手等生成能力。'
-  },
-  {
-    label: 'Embedding',
-    value: 'embedding',
-    icon: 'i-lucide-brain-circuit',
-    keys: ['ai_embedding_base_url', 'ai_embedding_model', 'ai_embedding_api_key'],
-    description: '将博客文章和上传文件转换为语义检索向量。'
-  },
-  {
-    label: 'Rerank',
-    value: 'rerank',
-    icon: 'i-lucide-list-filter',
-    keys: ['ai_rerank_enabled', 'ai_rerank_base_url', 'ai_rerank_model', 'ai_rerank_top_n', 'ai_rerank_api_key'],
-    description: '对混合检索候选结果二次排序，减少问答上下文噪声。'
-  },
-  {
-    label: 'RAG 策略',
-    value: 'rag',
-    icon: 'i-lucide-sliders-horizontal',
-    keys: ['rag_top_k', 'rag_context_limit', 'rag_system_prompt', 'rag_no_answer_prompt', 'rag_daily_user_limit', 'rag_ip_hourly_limit'],
-    description: '控制召回、上下文、问答提示词和访问限额。'
-  }
-] as const satisfies readonly { label: string; value: string; icon: string; description: string; keys: readonly (keyof typeof configForm | AiSecretKey)[] }[]
-const changedConfigTabs = computed(() => configTabs.filter(tab => tab.keys.some(key =>
-  key in secretDrafts
-    ? secretDrafts[key as AiSecretKey] !== emptySecretDrafts[key as AiSecretKey]
-    : configForm[key as keyof typeof configForm] !== savedConfig.value[key as keyof typeof configForm]
-)))
-const activeConfigTab = ref<(typeof configTabs)[number]['value']>('chat')
-const currentConfigTab = computed(
-  () => configTabs.find((item) => item.value === activeConfigTab.value) || configTabs[0]
-)
 const statCards = computed(() => {
   const stats = overview.value?.stats
   return [
@@ -1183,139 +1101,6 @@ async function refreshAll() {
 async function refreshIndexStatus() {
   await Promise.all([refreshJobs(), refreshOverview()])
 }
-async function syncAll() {
-  syncingAll.value = true
-  try {
-    const result = await $fetch<ApiResult<{ alreadyRunning: boolean }>>('/api/admin/knowledge/sync-all', {
-      method: 'POST'
-    })
-    toast.add({ title: result.data.alreadyRunning ? '同步任务正在执行' : '同步任务已提交', color: 'success' })
-    await refreshAll()
-  } catch (error: unknown) {
-    toast.add({ title: '提交失败', description: getApiErrorMessage(error), color: 'error' })
-  } finally {
-    syncingAll.value = false
-  }
-}
-async function syncPost(postId: number) {
-  syncingPostId.value = postId
-  try {
-    await $fetch(`/api/admin/knowledge/documents/${postId}/sync`, { method: 'POST' })
-    toast.add({ title: '文章同步任务已提交', color: 'success' })
-    await refreshAll()
-  } catch (error: unknown) {
-    toast.add({ title: '同步失败', description: getApiErrorMessage(error), color: 'error' })
-  } finally {
-    syncingPostId.value = null
-  }
-}
-async function disablePost(postId: number) {
-  if (!confirm('停用后将移除该文章的知识分块，原文章会保留。继续吗？')) return
-  try {
-    await $fetch(`/api/admin/knowledge/documents/${postId}/enabled`, {
-      method: 'PUT',
-      body: { enabled: false }
-    })
-    await refreshAll()
-    toast.add({ title: '已停用知识索引', color: 'success' })
-  } catch (error: unknown) {
-    toast.add({ title: '停用失败', description: getApiErrorMessage(error), color: 'error' })
-  }
-}
-async function showDocument(postId: number) {
-  try {
-    const result = await $fetch<ApiResult<KnowledgeDetail>>(`/api/admin/knowledge/documents/${postId}`)
-    selectedFile.value = null
-    selectedDocument.value = result.data
-  } catch (error: unknown) {
-    toast.add({ title: '分块加载失败', description: getApiErrorMessage(error), color: 'error' })
-  }
-}
-async function toggleFileVisibility(file: KnowledgeFileItem) {
-  const readerVisible = !file.readerVisible
-  if (readerVisible && !confirm(`允许所有登录读者通过搜索和问答查看《${file.name}》的内容片段？`)) return
-  visibilityFileId.value = file.id
-  try {
-    await $fetch(`/api/admin/knowledge/files/${file.id}/visibility`, { method: 'PUT', body: { readerVisible } })
-    await refreshFiles()
-    toast.add({ title: readerVisible ? '已向登录读者开放检索' : '已限制为仅管理员可检索', color: 'success' })
-  } catch (error: unknown) {
-    toast.add({ title: '修改检索范围失败', description: getApiErrorMessage(error), color: 'error' })
-  } finally {
-    visibilityFileId.value = null
-  }
-}
-async function uploadKnowledgeFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  uploadingFile.value = true
-  try {
-    const body = new FormData()
-    body.append('file', file)
-    await $fetch('/api/admin/knowledge/files', { method: 'POST', body })
-    toast.add({ title: '文件已上传，正在后台同步', color: 'success' })
-    await refreshAll()
-  } catch (error: unknown) {
-    toast.add({ title: '上传失败', description: getApiErrorMessage(error), color: 'error' })
-  } finally {
-    uploadingFile.value = false
-    input.value = ''
-  }
-}
-async function showKnowledgeFile(id: number) {
-  try {
-    const result = await $fetch<ApiResult<KnowledgeFileDetail>>(`/api/admin/knowledge/files/${id}`)
-    selectedDocument.value = null
-    selectedFile.value = result.data
-  } catch (error: unknown) {
-    toast.add({ title: '分块加载失败', description: getApiErrorMessage(error), color: 'error' })
-  }
-}
-async function syncKnowledgeFile(id: number) {
-  syncingFileId.value = id
-  try {
-    await $fetch(`/api/admin/knowledge/files/${id}/sync`, { method: 'POST' })
-    toast.add({ title: '文件同步任务已提交', color: 'success' })
-    await refreshAll()
-  } catch (error: unknown) {
-    toast.add({ title: '同步失败', description: getApiErrorMessage(error), color: 'error' })
-  } finally {
-    syncingFileId.value = null
-  }
-}
-async function removeKnowledgeFile(id: number) {
-  if (!confirm('删除后将同时移除原文件、知识分块和向量，继续吗？')) return
-  try {
-    await $fetch(`/api/admin/knowledge/files/${id}`, { method: 'DELETE' })
-    if (selectedFile.value?.id === id) selectedFile.value = null
-    await refreshAll()
-    toast.add({ title: '知识文件已删除', color: 'success' })
-  } catch (error: unknown) {
-    toast.add({ title: '删除失败', description: getApiErrorMessage(error), color: 'error' })
-  }
-}
-async function runRetrieval() {
-  if (!retrievalQuery.value.trim()) return
-  testingRetrieval.value = true
-  retrievalResult.value = null
-  try {
-    const result = await $fetch<ApiResult<RetrievalResult>>('/api/admin/knowledge/retrieval-test', {
-      method: 'POST',
-      body: { query: retrievalQuery.value, topK: retrievalTopK.value, generateAnswer: generateAnswer.value }
-    })
-    retrievalResult.value = result.data
-  } catch (error: unknown) {
-    toast.add({ title: '检索失败', description: getApiErrorMessage(error), color: 'error' })
-  } finally {
-    testingRetrieval.value = false
-  }
-}
-const {
-  isDirty: configDirty,
-  markSaved: markConfigSaved
-} = useAdminUnsavedChanges(() => ({ settings: configForm, secrets: secretDrafts }))
-const selectedChunks = computed(() => selectedFile.value?.chunks || selectedDocument.value?.chunks || [])
 const activeLoadError = computed(
   () =>
     ({
@@ -1329,153 +1114,8 @@ const activeLoadError = computed(
     })[activeTab.value]
 )
 async function retryActive() {
-  if (activeTab.value === 'config') {
-    await refreshConfig()
-    if (settingsData.value?.data) {
-      loadConfig(settingsData.value.data)
-      Object.assign(secretDrafts, emptySecretDrafts)
-      markConfigSaved()
-    }
-  } else await refreshAll()
-}
-function resetConfig() {
-  if (savingConfig.value) return
-  Object.assign(configForm, savedConfig.value)
-  Object.assign(secretDrafts, emptySecretDrafts)
-  configSaveError.value = ''
-}
-
-async function saveConfig(repairDimensions = false) {
-  if (savingConfig.value || configError.value || !settingsData.value) return
-  const repair = invalidDimensions.value?.source === 'database'
-  if (repairDimensions ? !repair : !configDirty.value) return
-  const submittedSettings = { ...configForm }
-  const changedSettings = Object.fromEntries(
-    Object.entries(submittedSettings).filter(([key, value]) => savedConfig.value[key as keyof typeof configForm] !== value)
-  )
-  const submittedSecrets = { ...secretDrafts }
-  const secretChanges = aiSecretKeys.filter(key => submittedSecrets[key] === null || submittedSecrets[key]?.trim())
-  savingConfig.value = true
-  configSaveError.value = ''
-  try {
-    await $fetch('/api/admin/knowledge/config', {
-      method: 'PUT',
-      body: {
-        ...(repairDimensions ? {} : changedSettings),
-        ...(repair ? { ai_embedding_dimensions: embeddingDimensions } : {}),
-        ...(repairDimensions ? {} : Object.fromEntries(secretChanges.map(key => [key, submittedSecrets[key]])))
-      }
-    })
-    if (!repairDimensions) {
-      for (const key of aiSecretKeys) {
-        const status = settingsData.value?.data.aiSecretStatus?.[key]
-        if (status && secretChanges.includes(key)) status.stored = submittedSecrets[key] !== null
-        if (secretDrafts[key] === submittedSecrets[key]) secretDrafts[key] = ''
-      }
-      savedConfig.value = submittedSettings
-      markConfigSaved(JSON.stringify({ settings: submittedSettings, secrets: emptySecretDrafts }))
-    }
-    toast.add({ id: 'knowledge-config-save', title: repairDimensions ? '向量维度已修正' : 'AI 模型与检索配置已保存', color: 'success' })
-    await refreshConfig()
-  } catch (error: unknown) {
-    configSaveError.value = getApiErrorMessage(error, { fallback: '保存配置失败，请重试。' })
-  } finally {
-    savingConfig.value = false
-  }
-}
-function number(value: number) {
-  return new Intl.NumberFormat('zh-CN').format(value)
-}
-function formatTime(value: string) {
-  return new Date(value).toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
-function documentStatusLabel(value: string) {
-  return (
-    (
-      {
-        PENDING: '待同步',
-        SYNCING: '同步中',
-        SYNCED: '已同步',
-        STALE: '需要更新',
-        FAILED: '同步失败',
-        DISABLED: '未启用'
-      } as Record<string, string>
-    )[value] || value
-  )
-}
-function jobStatusLabel(value: string) {
-  return (
-    (
-      {
-        PENDING: '等待中',
-        RUNNING: '执行中',
-        COMPLETED: '已完成',
-        PARTIAL_FAILED: '部分失败',
-        FAILED: '失败',
-        SUCCESS: '成功',
-        NO_KNOWLEDGE: '无知识'
-      } as Record<string, string>
-    )[value] || value
-  )
-}
-function queryStatusLabel(value: string) {
-  return (
-    ({ SUCCESS: '成功', NO_KNOWLEDGE: '无知识', FAILED: '失败' } as Record<string, string>)[value] || value
-  )
-}
-function jobTypeLabel(value: string) {
-  return (
-    (
-      {
-        SINGLE_POST: '单文章同步',
-        BATCH_SYNC: '批量同步',
-        FULL_REBUILD: '全量重建',
-        REMOVE_STALE: '清理失效数据',
-        FILE_SYNC: '文件同步'
-      } as Record<string, string>
-    )[value] || value
-  )
-}
-function statusTone(value: string) {
-  return (
-    (
-      {
-        SYNCED: 'is-success',
-        COMPLETED: 'is-success',
-        SUCCESS: 'is-success',
-        SYNCING: 'is-info',
-        RUNNING: 'is-info',
-        PENDING: 'is-warning',
-        STALE: 'is-warning',
-        PARTIAL_FAILED: 'is-warning',
-        FAILED: 'is-error',
-        DISABLED: 'is-muted',
-        NO_KNOWLEDGE: 'is-muted'
-      } as Record<string, string>
-    )[value] || 'is-muted'
-  )
-}
-function formatBytes(value: number) {
-  if (value < 1024) return `${value} B`
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
-  return `${(value / 1024 / 1024).toFixed(1)} MB`
-}
-function fileIcon(extension: string) {
-  return (
-    (
-      {
-        pdf: 'i-lucide-file-text',
-        docx: 'i-lucide-file-type-2',
-        md: 'i-lucide-file-code-2',
-        txt: 'i-lucide-file-text'
-      } as Record<string, string>
-    )[extension] || 'i-lucide-file'
-  )
+  if (activeTab.value === 'config') await reloadConfig()
+  else await refreshAll()
 }
 </script>
 
@@ -1484,44 +1124,12 @@ function fileIcon(extension: string) {
   display: grid;
   gap: 1rem;
 }
-.knowledge-header,
-.knowledge-title,
 .knowledge-tabs,
 .knowledge-toolbar,
 .knowledge-panel > header,
 .retrieval-controls {
   display: flex;
   align-items: center;
-}
-.knowledge-header {
-  justify-content: space-between;
-}
-.knowledge-title {
-  gap: 0.8rem;
-}
-.knowledge-title > span {
-  display: grid;
-  width: 3rem;
-  height: 3rem;
-  place-items: center;
-  border-radius: 10px;
-  background: #fff;
-  color: #fff;
-  box-shadow: none;
-}
-.knowledge-title p,
-.knowledge-title h1 {
-  margin: 0;
-}
-.knowledge-title p {
-  color: #6554c0;
-  font-size: 0.7rem;
-  font-weight: 550;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.knowledge-title h1 {
-  font-size: 1.5rem;
 }
 .knowledge-tabs {
   gap: 0.25rem;
@@ -1769,46 +1377,6 @@ function fileIcon(extension: string) {
   flex-wrap: wrap;
   gap: 0.15rem;
 }
-.chunk-panel > header > div p {
-  margin: 0.18rem 0 0;
-  color: #64748b;
-  font-size: 0.7rem;
-}
-.chunk-list {
-  display: grid;
-  gap: 0.65rem;
-  max-height: 38rem;
-  overflow: auto;
-  padding: 0.8rem;
-}
-.chunk-list article {
-  border: 1px solid #e4e7ec;
-  border-radius: 0.7rem;
-  background: #f8fafc;
-  padding: 0.75rem;
-}
-.chunk-list article > div {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-.chunk-list article span {
-  flex: 1;
-  color: #6554c0;
-  font-size: 0.72rem;
-}
-.chunk-list article em {
-  color: #64748b;
-  font-size: 0.68rem;
-  font-style: normal;
-}
-.chunk-list article p {
-  margin: 0.6rem 0 0;
-  color: #475569;
-  font-size: 0.76rem;
-  line-height: 1.65;
-  white-space: pre-wrap;
-}
 .retrieval-body { padding: 22px; }
 .retrieval-question-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .retrieval-question-heading label { color: #344054; font-size: 13px; font-weight: 550; }
@@ -1957,18 +1525,6 @@ function fileIcon(extension: string) {
 .config-panel {
   padding-bottom: 1rem;
 }
-.config-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  padding: 1rem;
-}
-.config-grid small {
-  display: block;
-  margin-top: 0.3rem;
-  color: #697386;
-  font-size: 0.68rem;
-}
 @media (max-width: 1100px) {
   .knowledge-stats {
     grid-template-columns: repeat(3, 1fr);
@@ -1982,14 +1538,10 @@ function fileIcon(extension: string) {
   }
 }
 @media (max-width: 720px) {
-  .knowledge-header {
-    align-items: flex-start;
-  }
   .knowledge-stats {
     grid-template-columns: repeat(2, 1fr);
   }
-  .knowledge-split,
-  .config-grid {
+  .knowledge-split {
     grid-template-columns: 1fr;
   }
   .knowledge-toolbar {

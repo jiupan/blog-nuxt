@@ -1,3 +1,4 @@
+import type { PostRelationSource, PostRelationType } from '../../shared/post-relations'
 import type { PaginationPayload } from '../api'
 import type { TaxonomySummary } from './taxonomy'
 import type { KnowledgeStatus } from './knowledge'
@@ -74,8 +75,7 @@ export type AdminPostOverview = {
   views: number
 }
 
-export type PostRelationType = 'PREREQUISITE' | 'EXTENSION' | 'SAME_TOPIC' | 'PRACTICE' | 'BACKGROUND'
-export type PostRelationSource = 'AI' | 'MANUAL'
+export type { PostRelationSource, PostRelationType } from '../../shared/post-relations'
 
 export type PostRelationItem = {
   relatedPostId: number

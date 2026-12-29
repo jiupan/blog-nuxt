@@ -15,9 +15,6 @@ const { db, tx } = vi.hoisted(() => {
   }
 })
 vi.mock('../server/utils/prisma', () => ({ prisma: db }))
-vi.mock('../server/services/posts/post-query.service', () => ({
-  buildPublishedPostWhere: () => ({ status: 'PUBLISHED' })
-}))
 const { saveTaxonomyOrder, taxonomyOrderSchema } =
   await import('../server/services/taxonomy/taxonomy-order.service')
 const {

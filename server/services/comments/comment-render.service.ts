@@ -105,15 +105,3 @@ export function renderCommentBody(body: string, format: CommentBodyFormat = 'MAR
 
   return sanitizeHtml(md.render(body), SANITIZE_OPTIONS)
 }
-
-/** 纯文本摘要，用于后台列表与通知。 */
-export function toPlainText(body: string): string {
-  return body
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[*_>#~]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}

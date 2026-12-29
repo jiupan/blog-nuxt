@@ -59,16 +59,18 @@ function preparePageChange(event: MouseEvent) {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
   const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-page]') : null
   if (!link || Number(link.dataset.page) === props.page || link.target === '_blank') return
-  scrollToListTop(link)
+  // Keyboard/assistive activation has no click count. A tap must not focus the entire list.
+  scrollToListTop(link, event.detail === 0)
 }
 
-function scrollToListTop(trigger: Element) {
-  const main = trigger.closest<HTMLElement>('[data-post-list], main')
+function scrollToListTop(trigger: Element, keyboard: boolean) {
   window.scrollTo({ top: 0, behavior: 'instant' })
-  if (main) {
-    if (!main.hasAttribute('tabindex')) main.tabIndex = -1
-    main.focus({ preventScroll: true })
-  }
+  if (!keyboard) return
+  // The heading stays mounted while the results are replaced. Tab continues into the new page.
+  const start = trigger.closest('[data-post-list]')?.querySelector<HTMLElement>('[data-list-start], h1')
+  if (!start) return
+  if (!start.hasAttribute('tabindex')) start.tabIndex = -1
+  start.focus({ preventScroll: true })
 }
 
 function updateJumpPage(event: Event) {
@@ -89,7 +91,7 @@ function submitJump() {
     return
   }
   if (target === props.page) return
-  scrollToListTop(input)
+  scrollToListTop(input, true)
   void router.push(props.pageTo(target))
 }
 

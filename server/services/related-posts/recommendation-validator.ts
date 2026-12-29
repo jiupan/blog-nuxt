@@ -1,9 +1,9 @@
 import type { RelatedCandidatePost } from './candidate.service'
-import { relationTypes, type RelationType } from './relation.service'
+import { relationTypes, type PostRelationType } from '~~/shared/post-relations'
 
 export type AiRelatedPostItem = {
   postId: number
-  type: RelationType
+  type: PostRelationType
   reason: string
 }
 
@@ -15,7 +15,7 @@ export function validateRelatedPostRecommendations(items: AiRelatedPostItem[], c
   return items
     .map((item) => ({
       postId: Number(item.postId),
-      type: String(item.type || '').trim() as RelationType,
+      type: String(item.type || '').trim() as PostRelationType,
       reason: String(item.reason || '').trim().slice(0, 160)
     }))
     .filter((item) => {

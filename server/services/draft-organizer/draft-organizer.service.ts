@@ -1,37 +1,11 @@
+import type { DraftOrganizerItem, DraftOrganizerResult, DraftPriority } from '~~/types/dto/ai'
+import { markdownToPlainText } from '~~/server/utils/markdown-text'
 import type { Category, Post, PostTag, Tag } from '@prisma/client'
 import { prisma } from '~~/server/utils/prisma'
 
 type DraftPost = Post & {
   category: Category | null
   tags: Array<PostTag & { tag: Tag }>
-}
-
-export type DraftPriority = 'READY_TO_POLISH' | 'NEEDS_METADATA' | 'NEEDS_STRUCTURE' | 'EARLY_IDEA'
-
-export type DraftOrganizerItem = {
-  id: number
-  title: string
-  slug: string
-  updatedAt: string
-  createdAt: string
-  wordCount: number
-  completionScore: number
-  priority: DraftPriority
-  missing: string[]
-  suggestions: string[]
-  category?: string | null
-  tags: string[]
-}
-
-export type DraftOrganizerResult = {
-  summary: {
-    total: number
-    ready: number
-    needsMetadata: number
-    needsStructure: number
-    earlyIdea: number
-  }
-  items: DraftOrganizerItem[]
 }
 
 export async function organizeDrafts(): Promise<DraftOrganizerResult> {
@@ -62,7 +36,7 @@ export async function organizeDrafts(): Promise<DraftOrganizerResult> {
 }
 
 function analyzeDraft(post: DraftPost): DraftOrganizerItem {
-  const plainText = cleanMarkdown(post.content)
+  const plainText = markdownToPlainText(post.content)
   const wordCount = countWords(plainText)
   const h2Count = (post.content.match(/^##\s+/gm) || []).length
   const imageCount = (post.content.match(/!\[[^\]]*]\([^)]+\)/g) || []).length
@@ -152,18 +126,6 @@ function resolvePriority(score: number, missing: string[]): DraftPriority {
   }
   if (score >= 45) return 'NEEDS_STRUCTURE'
   return 'EARLY_IDEA'
-}
-
-function cleanMarkdown(content: string) {
-  return content
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[[^\]]*]\([^)]+\)/g, ' ')
-    .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/[#>*_~-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 function countWords(content: string) {

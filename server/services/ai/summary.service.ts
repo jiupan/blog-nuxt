@@ -1,9 +1,9 @@
 import { requestAiChatJson } from './client'
 import { parseSummaryResult } from './parsers'
 import { buildSummaryPrompt } from './prompts'
-import type { PostSummaryResult, SummaryPost } from './types'
+import type { PostSummaryResult, AiPostInput } from './types'
 
-export async function generatePostSummary(post: SummaryPost): Promise<PostSummaryResult> {
+export async function generatePostSummary(post: AiPostInput): Promise<PostSummaryResult> {
   const input = buildSummaryPrompt(post)
   const text = await requestAiChatJson({
     failureMessage: 'AI 摘要生成失败',

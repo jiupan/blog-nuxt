@@ -5,7 +5,7 @@ export async function checkSiteUi(base) {
   assert.equal(base, 'http://127.0.0.1:49081')
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
     page.setDefaultTimeout(15000)
     await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
     const visit = async path => {
@@ -14,6 +14,11 @@ export async function checkSiteUi(base) {
       await page.waitForLoadState('networkidle')
       assert.equal(await page.locator('main').count(), 1)
     }
+    const checkSidebar = async visible => {
+      const sidebar = page.locator('aside.public-sidebar')
+      assert.equal(await sidebar.count(), 1)
+      assert.equal(await sidebar.isVisible(), visible, page.url())
+    }
     const metrics = []
     page.on('request', request => {
       if (request.url() !== base + '/api/vitals') return
@@ -21,6 +26,7 @@ export async function checkSiteUi(base) {
       if (sample) metrics.push(sample)
     })
     await visit('/')
+    await checkSidebar(false)
     const cards = page.locator('[data-post-list] article')
     const links = await cards.locator('h2 a').evaluateAll(nodes => nodes.map(node => node.href))
     assert.ok(links.length > 0)
@@ -29,14 +35,36 @@ export async function checkSiteUi(base) {
     await trigger.press('Enter')
     const menu = page.getByRole('dialog', { name: '侧边菜单' })
     await menu.waitFor()
-    await menu.locator('button:focus').waitFor()
+    const close = menu.getByRole('button', { name: '关闭侧边菜单' })
+    await close.and(page.locator(':focus')).waitFor()
+    assert.notEqual(await close.evaluate(el => getComputedStyle(el).outlineStyle), 'none')
+    const panel = menu.locator('.mobile-sidebar-panel')
+    const bounds = await panel.boundingBox()
+    assert.ok(bounds && bounds.width > 390 * 0.76 && bounds.x > 0 && bounds.x + bounds.width < 390)
+    assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true)
+    assert.equal(await menu.locator('.mobile-stats-card a').count(), 3)
+    assert.equal(await menu.locator('.mobile-panel-header button').count(), 1)
+    const firstLink = menu.locator('.mobile-stats-card a').first()
+    await firstLink.focus()
     await page.keyboard.press('Shift+Tab')
-    assert.ok(await menu.locator('a:focus').count())
+    assert.equal(await menu.locator('a,button').last().evaluate(el => el === document.activeElement), true)
     await page.keyboard.press('Tab')
-    assert.equal(await menu.locator('button:focus').count(), 1)
+    assert.equal(await firstLink.evaluate(el => el === document.activeElement), true)
     await page.keyboard.press('Escape')
     await menu.waitFor({ state: 'hidden' })
     await page.locator('.mobile-menu-button:focus').waitFor()
+    await trigger.tap()
+    await close.and(page.locator(':focus')).waitFor()
+    assert.equal(await close.evaluate(el => getComputedStyle(el).outlineStyle), 'none')
+    await page.keyboard.press('Tab')
+    const accountLink = menu.locator('.mobile-account-link:focus')
+    assert.notEqual(await accountLink.evaluate(el => getComputedStyle(el).outlineStyle), 'none')
+    await close.tap()
+    await menu.waitFor({ state: 'hidden' })
+    for (const path of ['/archive', '/categories/notes', '/tags/nuxt']) {
+      await visit(path)
+      await checkSidebar(false)
+    }
 
     await visit('/lab')
     await page.getByRole('button', { name: '打开文章总结器' }).click()
@@ -47,6 +75,8 @@ export async function checkSiteUi(base) {
     assert.equal(await page.locator('.summary-select-button').innerText(), '第一篇博客')
 
     await page.setViewportSize({ width: 1440, height: 900 })
+    await visit('/')
+    await checkSidebar(true)
     const article = '/hello-nuxt-blog.html'
     const views = async () => (await (await page.request.get(base + '/api/posts/hello-nuxt-blog')).json()).data.viewCount
     const before = await views()
@@ -57,6 +87,11 @@ export async function checkSiteUi(base) {
     await page.route('**/api/posts/*/view', route => route.abort())
     await visit(article)
     await page.locator('.prose-blog .md-editor-code').first().waitFor()
+    await checkSidebar(true)
+    await page.setViewportSize({ width: 768, height: 900 })
+    await checkSidebar(false)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await checkSidebar(true)
     await visit('/admin/login')
     await page.locator('input[type=password]').waitFor()
     if (process.env.CI_FIXTURE_PASSWORD) {

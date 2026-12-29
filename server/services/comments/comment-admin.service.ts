@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../../utils/prisma'
-import type { AdminCommentListItem } from '../../../types/dto/comment'
+import type { AdminCommentListItem } from '~~/types/dto/comment'
 import { renderCommentBody } from './comment-render.service'
 import type { AdminCommentListQuery } from './comment.schema'
 import { publicProfile, publicProfileSelect } from '../users/public-profile'
@@ -82,4 +82,27 @@ function buildAdminCommentWhere(query: AdminCommentListQuery): Prisma.CommentWhe
   }
 
   return where
+}
+
+export async function getCommentStats(postId?: number) {
+  const where = postId ? { postId } : {}
+
+  const grouped = await prisma.comment.groupBy({
+    by: ['status'],
+    where,
+    _count: { _all: true }
+  })
+
+  const counts = { PENDING: 0, VISIBLE: 0, HIDDEN: 0, DELETED: 0 }
+  for (const row of grouped) {
+    if (row.status in counts) counts[row.status] = row._count._all
+  }
+
+  return {
+    total: counts.PENDING + counts.VISIBLE + counts.HIDDEN + counts.DELETED,
+    pending: counts.PENDING,
+    visible: counts.VISIBLE,
+    hidden: counts.HIDDEN,
+    deleted: counts.DELETED
+  }
 }

@@ -361,6 +361,8 @@ import { isBookmarkSpotlight } from '~~/types/dto/bookmark'
 import type { AdminBookmark, AdminBookmarksPayload, BookmarkAction, BookmarkFields, BookmarkSection, BookmarkSectionFields } from '~~/types/dto/bookmark'
 import { getApiErrorMessage } from '~/utils/api-error'
 import { moveArrayItem } from '~/utils/reorder'
+import { useBookmarkEditor } from '~/composables/admin/useBookmarkEditor'
+import { useBookmarkList } from '~/composables/admin/useBookmarkList'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 
@@ -379,50 +381,32 @@ const failure = ref('')
 const feedback = ref('')
 const locked = computed(() => !payload.value || !!loadError.value || busy.value || stale.value || status.value === 'pending')
 
-const items = computed(() => payload.value?.items ?? [])
-const sections = computed(() => payload.value?.sections ?? [])
-const isSpotlight = (item: AdminBookmark) => item.status === 'PUBLISHED' && isBookmarkSpotlight(item, payload.value?.settings.featuredId)
-const options = <T extends Record<string, string>>(labels: T) => (Object.keys(labels) as Array<keyof T & string>).map(value => ({ value, label: labels[value] }))
-const categoryOptions = computed(() => sections.value.map(({ id, name }) => ({ value: id, label: name })))
+const {
+  items,
+  sections,
+  isSpotlight,
+  categoryOptions,
+  sectionOptions,
+  statusLabels,
+  statusOptions,
+  query,
+  sectionFilter,
+  statusFilter,
+  openGroups,
+  closedSearchGroups,
+  filtering,
+  domain,
+  filtered,
+  pendingLinkOrder,
+  pendingSectionOrder,
+  visibleCategories,
+  featuredLinks,
+  isGroupOpen,
+  toggleGroup,
+  sectionCounts,
+  resetFilters
+} = useBookmarkList(payload)
 type CollectionCard = BookmarkSectionFields & { id: number | 'new'; items: AdminBookmark[] }
-const sectionOptions = computed(() => [{ value: 'all', label: '全部分类' } as const, ...categoryOptions.value])
-const statusLabels = { DRAFT: '草稿', PUBLISHED: '已发布', HIDDEN: '已下架' }
-const statusOptions = [{ value: 'all', label: '全部状态' }, ...options(statusLabels)]
-const query = ref('')
-const sectionFilter = ref<number | 'all'>('all')
-const statusFilter = ref<AdminBookmark['status'] | 'all'>('all')
-const openGroups = reactive(new Set<number>())
-const closedSearchGroups = reactive(new Set<number>())
-const filtering = computed(() => !!query.value.trim() || sectionFilter.value !== 'all' || statusFilter.value !== 'all')
-const domain = (url: string) => new URL(url).hostname.replace(/^www\./, '')
-const filtered = computed(() => {
-  const keyword = query.value.trim().toLowerCase()
-  return items.value.filter(item =>
-    (!keyword || item.title.toLowerCase().includes(keyword) || item.url.toLowerCase().includes(keyword))
-    && (statusFilter.value === 'all' || item.status === statusFilter.value)
-    && (sectionFilter.value === 'all' || item.sectionId === sectionFilter.value)
-  )
-})
-const pendingLinkOrder = ref<number[]>()
-const pendingSectionOrder = ref<number[]>()
-const orderedLinks = computed(() => {
-  if (!pendingLinkOrder.value) return items.value
-  const byId = new Map(items.value.map(item => [item.id, item]))
-  return pendingLinkOrder.value.flatMap(id => byId.get(id) ?? [])
-})
-const visibleCategories = computed(() => {
-  const categories = pendingSectionOrder.value
-    ? pendingSectionOrder.value.flatMap(id => sections.value.filter(section => section.id === id))
-    : sections.value
-  const links = filtering.value ? filtered.value : orderedLinks.value
-  return categories.flatMap((section) => {
-    if (typeof sectionFilter.value === 'number' && sectionFilter.value !== section.id) return []
-    const groupItems = links.filter(item => item.sectionId === section.id)
-    if (!groupItems.length && filtering.value && sectionFilter.value !== section.id) return []
-    return [{ ...section, items: groupItems }]
-  })
-})
-const featuredLinks = computed(() => orderedLinks.value.filter(isSpotlight))
 const renderedGroups = computed<CollectionCard[]>(() => {
   const groups = visibleCategories.value
   const draft = sectionEditor.value
@@ -430,37 +414,6 @@ const renderedGroups = computed<CollectionCard[]>(() => {
   const original = draft.id === 'new' ? { name: '新建分类', description: '' } : draft.original
   return [{ id: draft.id, ...original, items: [] }, ...groups]
 })
-watch([query, sectionFilter, statusFilter], () => closedSearchGroups.clear())
-
-function isGroupOpen(id: number) {
-  return filtering.value ? !closedSearchGroups.has(id) : openGroups.has(id)
-}
-
-function toggleGroup(id: number) {
-  const groups = filtering.value ? closedSearchGroups : openGroups
-  if (groups.has(id)) groups.delete(id)
-  else groups.add(id)
-}
-
-const sectionCounts = computed(() => {
-  const counts = new Map<number, number>()
-  for (const item of items.value) counts.set(item.sectionId, (counts.get(item.sectionId) ?? 0) + 1)
-  return counts
-})
-
-watch(sections, (latest) => {
-  if (typeof sectionFilter.value === 'number' && !latest.some(section => section.id === sectionFilter.value)) sectionFilter.value = 'all'
-  const validIds = new Set(latest.map(section => section.id))
-  for (const id of openGroups) {
-    if (!validIds.has(id)) openGroups.delete(id)
-  }
-})
-
-function resetFilters() {
-  query.value = ''
-  sectionFilter.value = 'all'
-  statusFilter.value = 'all'
-}
 
 function switchTab(value: typeof tab.value) {
   if (tab.value === value) return
@@ -617,29 +570,22 @@ async function saveSettings() {
   if (settingsDirty.value && await send({ action: 'settings', settings: { ...settings } }, '已保存页面设置')) resetSettings()
 }
 
-const editor = ref<{ id?: number; status: AdminBookmark['status']; fields: BookmarkFields } | null>(null)
-const editorForm = useTemplateRef<HTMLFormElement>('editorForm')
-const imageFields = [{ key: 'avatar', label: '图标' }, { key: 'cover', label: '精选封面' }] as const
-type ImageField = typeof imageFields[number]['key']
-type InputField = 'url' | 'title' | 'note' | 'sectionId'
-const uploading = ref<ImageField>()
-const failedImages = reactive<Partial<Record<ImageField, string>>>({})
-const fieldErrors = ref<Partial<Record<InputField, string>>>({})
-type EnrichmentField = 'avatar' | 'note'
-const enriching = ref<EnrichmentField>()
-const enrichmentPreview = reactive<Partial<Record<EnrichmentField, string>>>({})
-const enrichmentErrors = reactive<Partial<Record<EnrichmentField, string>>>({})
-let enrichmentRequest: AbortController | undefined
-watch([editor, () => editor.value?.fields.url], () => {
-  enrichmentRequest?.abort()
-  enrichmentRequest = undefined
-  enriching.value = undefined
-  delete enrichmentPreview.avatar
-  delete enrichmentPreview.note
-  delete enrichmentErrors.avatar
-  delete enrichmentErrors.note
-})
-onBeforeUnmount(() => enrichmentRequest?.abort())
+const {
+  editor,
+  editorForm,
+  imageFields,
+  uploading,
+  failedImages,
+  fieldErrors,
+  enriching,
+  enrichmentPreview,
+  enrichmentErrors,
+  openImageInput,
+  applyEnrichment,
+  enrichBookmark,
+  uploadImage,
+  validateEditor
+} = useBookmarkEditor(endpoint, locked, failure, sections)
 const appearanceOpen = ref(false)
 const editorSnapshot = ref('')
 const editorDirty = computed(() => !!editor.value && JSON.stringify(editor.value.fields) !== editorSnapshot.value)
@@ -803,92 +749,6 @@ async function deleteBookmark() {
     }
     deletingItem.value = undefined
   }
-}
-
-function openImageInput(field: ImageField) {
-  document.getElementById(`bookmark-image-${field}`)?.click()
-}
-
-function applyEnrichment(field: EnrichmentField, value: string) {
-  if (!editor.value || locked.value) return
-  editor.value.fields[field] = value
-  enrichmentPreview[field] = undefined
-  if (field === 'note') delete fieldErrors.value.note
-  else delete failedImages.avatar
-}
-
-async function enrichBookmark(field: EnrichmentField) {
-  const current = editor.value
-  if (!current || locked.value || enriching.value) return
-  const url = current.fields.url.trim()
-  if (!url) return
-  const original = current.fields[field]
-  const request = new AbortController()
-  enrichmentRequest = request
-  enriching.value = field
-  enrichmentErrors[field] = undefined
-  enrichmentPreview[field] = undefined
-  try {
-    const { data } = await $fetch<ApiResult<{ value: string }>>(`${endpoint}/enrich`, {
-      method: 'POST', body: { url, field }, signal: request.signal
-    })
-    if (request.signal.aborted || editor.value !== current || current.fields.url.trim() !== url) return
-    if (!current.fields[field]?.trim() && current.fields[field] === original && !locked.value && !(field === 'avatar' && uploading.value)) {
-      applyEnrichment(field, data.value)
-    } else enrichmentPreview[field] = data.value
-  } catch (error) {
-    if (!request.signal.aborted) {
-      enrichmentErrors[field] = getApiErrorMessage(error, {
-        fallback: field === 'avatar' ? '获取图标失败，可以手动上传' : '生成简介失败，可以手动填写'
-      })
-    }
-  } finally {
-    if (enrichmentRequest === request) {
-      enrichmentRequest = undefined
-      enriching.value = undefined
-    }
-  }
-}
-
-async function uploadImage(event: Event, field: ImageField) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  const current = editor.value
-  if (!file || !current || uploading.value) return
-  uploading.value = field
-  failure.value = ''
-  try {
-    const body = new FormData()
-    body.append('file', file)
-    const result = await $fetch<{ data: { url: string } }>('/api/admin/upload', { method: 'POST', body })
-    if (editor.value === current) {
-      failedImages[field] = undefined
-      current.fields[field] = result.data.url
-    }
-  } catch (error) {
-    failure.value = getApiErrorMessage(error, { fallback: '图片上传失败，请重试' })
-  } finally {
-    uploading.value = undefined
-    input.value = ''
-  }
-}
-
-function validateEditor(fields: BookmarkFields, publish: boolean) {
-  const errors: Partial<Record<InputField, string>> = {}
-  const value = fields.url.trim()
-  try {
-    const url = new URL(value)
-    if (!/^https?:\/\//i.test(value) || url.username || url.password) errors.url = '请输入有效的 HTTP 或 HTTPS 网址'
-  } catch {
-    errors.url = '请输入有效的 HTTP 或 HTTPS 网址'
-  }
-  if (!fields.title.trim()) errors.title = '请填写标题'
-  if (!sections.value.some(section => section.id === fields.sectionId)) errors.sectionId = '请选择分类'
-  if (publish && !fields.note.trim()) errors.note = '发布前请填写推荐语'
-  fieldErrors.value = errors
-  const first = Object.keys(errors)[0]
-  if (first) editorForm.value?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus()
-  return !first
 }
 
 async function saveEditor(status: 'PUBLISHED' | 'DRAFT') {

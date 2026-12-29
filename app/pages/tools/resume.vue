@@ -352,19 +352,14 @@
 
 <script setup lang="ts">
 import type { ApiResult } from '~~/types/api'
-import type { Component } from 'vue'
-import type { ResumeDocument, ResumeLibraryItem, ResumeSectionItem, ResumeSectionType, ResumeTemplate } from '~/types/resume'
+import type { ResumeDocument, ResumeLibraryItem } from '~/types/resume'
 import {
   ArrowLeft as ArrowLeftIcon,
-  BriefcaseBusiness as BriefcaseBusinessIcon,
   ChevronDown as ChevronDownIcon,
   FileDown as FileDownIcon,
   FileJson as FileJsonIcon,
   FileText as FileTextIcon,
   FileUp as FileUpIcon,
-  FlaskConical as FlaskConicalIcon,
-  FolderKanban as FolderKanbanIcon,
-  GraduationCap as GraduationCapIcon,
   GripVertical as GripVerticalIcon,
   LoaderCircle as LoaderCircleIcon,
   Minus as MinusIcon,
@@ -372,17 +367,24 @@ import {
   Plus as PlusIcon,
   PlusCircle as PlusCircleIcon,
   Save as SaveIcon,
-  Sparkles as SparklesIcon,
   Trash2 as Trash2Icon,
   UserRound as UserRoundIcon,
-  Users as UsersIcon,
   X as XIcon
 } from '@lucide/vue'
 import EditorField from '~/components/resume/EditorField.vue'
 import SectionLayoutEditor from '~/components/resume/SectionLayoutEditor.vue'
 import { projectStack } from '~/utils/resume-section-layout'
-import { createDefaultResume, createEmptySectionItem, createResumeId, normalizeResume } from '~/utils/resume-defaults'
+import { createDefaultResume, normalizeResume } from '~/utils/resume-defaults'
 import { parsePortableResume, PORTABLE_RESUME_MAX_BYTES } from '~/utils/resume-portable'
+import {
+  sectionTypeOptions,
+  resumeTemplateOptions,
+  sectionFields,
+  sectionTypeLabel,
+  sectionTitleInputSize
+} from '~/utils/resume-fields'
+import { useSectionReorder } from '~/composables/resume/useSectionReorder'
+import { useResumeSections } from '~/composables/resume/useResumeSections'
 
 definePageMeta({ layout: 'standalone' })
 
@@ -396,13 +398,16 @@ const statusMessage = ref('')
 const statusError = ref(false)
 const basicCollapsed = ref(false)
 const layoutCollapsed = ref(true)
-const sectionPickerOpen = ref(false)
-const collapsedSections = reactive<Record<string, boolean>>({})
 const resumeEditor = ref<HTMLElement | null>(null)
 const jsonFileInput = ref<HTMLInputElement | null>(null)
 const mobileView = ref<'editor' | 'preview'>('editor')
-const draggedSectionId = ref<string | null>(null)
-const dragOverSectionId = ref<string | null>(null)
+const {
+  draggedSectionId,
+  dragOverSectionId,
+  startSectionDrag,
+  stopSectionDrag,
+  reorderSectionWithKeyboard
+} = useSectionReorder(resume, resumeEditor, showStatus)
 const { savedSnapshot, dirty, draftLabel, draftStored, confirmClearDraft, persistDraft, clearLocalDraft } =
   useResumeDraft(resume, currentResumeId, user, replaceResume, showStatus)
 const {
@@ -411,14 +416,20 @@ const {
 } = useResumeLayout(resume)
 const { exporting, exportResumeJson, exportPdf } = useResumeExport(resume, user, loginWithDraft, showStatus)
 const discardDialog = ref<HTMLDialogElement | null>(null)
-const entryDeleteDialog = ref<HTMLDialogElement | null>(null)
-const pendingEntryDelete = ref<{
-  sectionId: string
-  itemId: string
-  kind: '条目' | '项目'
-  label: string
-  description: string
-} | null>(null)
+const {
+  sectionPickerOpen,
+  collapsedSections,
+  entryDeleteDialog,
+  pendingEntryDelete,
+  addSection,
+  deleteSection,
+  toggleSection,
+  isSectionCollapsed,
+  addSectionItem,
+  requestEntryDelete,
+  closeEntryDeleteDialog,
+  confirmEntryDelete
+} = useResumeSections(resume, workspaceBody, showStatus)
 let discardResolver: ((value: boolean) => void) | undefined
 function resolveDiscard(continueAction: boolean) {
   discardDialog.value?.close()
@@ -464,70 +475,6 @@ onBeforeRouteLeave(async () => {
   return await confirmReplace()
 })
 
-type EditableSectionItemKey = Exclude<keyof ResumeSectionItem, 'id'>
-type SectionField = {
-  key: EditableSectionItemKey
-  label: string
-  placeholder: string
-  wide?: boolean
-  textarea?: boolean
-  rich?: boolean
-}
-type SectionTypeOption = {
-  type: ResumeSectionType
-  title: string
-  description: string
-  icon: Component
-}
-
-const sectionTypeOptions: SectionTypeOption[] = [
-  { type: 'education', title: '教育背景', description: '院校、学历与成绩课程', icon: GraduationCapIcon },
-  { type: 'skills', title: '技能特长', description: '按行填写技能与能力', icon: SparklesIcon },
-  { type: 'project', title: '项目经验', description: '项目介绍、技术栈与成果', icon: FolderKanbanIcon },
-  { type: 'experience', title: '实习 / 工作经历', description: '公司、职位与工作内容', icon: BriefcaseBusinessIcon },
-  { type: 'research', title: '科研经历', description: '课题、论文与研究成果', icon: FlaskConicalIcon },
-  { type: 'campus', title: '校园经历', description: '组织、角色与活动成果', icon: UsersIcon }
-]
-const resumeTemplateOptions: Array<{ value: ResumeTemplate, label: string }> = [
-  { value: 'classic', label: '经典模板' },
-  { value: 'modern', label: '新模板' }
-]
-
-const sectionFieldMap: Record<ResumeSectionType, SectionField[]> = {
-  education: [
-    { key: 'range', label: '就读时间', placeholder: '2022-09 ~ 2025-06' },
-    { key: 'heading', label: '院校名称', placeholder: '学校名称' },
-    { key: 'badge', label: '院校标签', placeholder: '双一流 211' },
-    { key: 'tag', label: '专业与学历', placeholder: '软件工程（硕士）' },
-    { key: 'direction', label: '研究方向', placeholder: '研究方向：计算机视觉', wide: true },
-    { key: 'intro', label: '成绩、课程与荣誉', placeholder: 'GPA、排名、主修课程、奖学金等', wide: true, textarea: true, rich: true }
-  ],
-  skills: [
-    { key: 'bullets', label: '技能描述（每行一项）', placeholder: '编程语言：熟悉 Java、TypeScript\n工程实践：熟悉 Git、Docker、Linux', wide: true, textarea: true, rich: true }
-  ],
-  project: [
-    { key: 'range', label: '项目时间', placeholder: '2024-08 ~ 2025-03' },
-    { key: 'heading', label: '项目名称', placeholder: '项目名称' },
-    { key: 'tag', label: '项目角色', placeholder: '后端开发 / 项目负责人' },
-    { key: 'intro', label: '项目描述', placeholder: '项目背景、目标和主要能力', wide: true, textarea: true, rich: true },
-    { key: 'bullets', label: '项目成果（每行一项）', placeholder: '描述你的工作、解决的问题和量化结果', wide: true, textarea: true, rich: true }
-  ],
-  experience: [],
-  research: [
-    { key: 'range', label: '研究时间', placeholder: '2023-09 ~ 至今' },
-    { key: 'heading', label: '课题 / 论文名称', placeholder: '研究课题或论文名称' },
-    { key: 'tag', label: '角色 / 状态', placeholder: '第一作者 / 在投' },
-    { key: 'intro', label: '研究概述', placeholder: '研究问题、思路与个人贡献', wide: true, textarea: true, rich: true },
-    { key: 'stack', label: '方法与工具', placeholder: 'Python、PyTorch、CUDA...', wide: true },
-    { key: 'bullets', label: '研究成果（每行一项）', placeholder: '论文、专利、指标或阶段性成果', wide: true, textarea: true, rich: true }
-  ],
-  campus: [
-    { key: 'range', label: '参与时间', placeholder: '2020-09 ~ 2021-09' },
-    { key: 'heading', label: '活动 / 组织', placeholder: '社团、学生组织或活动名称' },
-    { key: 'tag', label: '担任角色', placeholder: '负责人 / 组长' },
-    { key: 'bullets', label: '经历与成果（每行一项）', placeholder: '组织的活动、承担的职责和取得的成果', wide: true, textarea: true, rich: true }
-  ]
-}
 let messageTimer: ReturnType<typeof setTimeout> | undefined
 function showStatus(message: string, error = false) {
   statusMessage.value = message
@@ -619,303 +566,6 @@ async function removeResume() {
   } catch {
     showStatus('删除失败', true)
   }
-}
-
-function sectionFields(type: ResumeSectionType) {
-  return sectionFieldMap[type]
-}
-
-function sectionTypeLabel(type: ResumeSectionType) {
-  return sectionTypeOptions.find(option => option.type === type)?.title || '自定义栏目'
-}
-
-function sectionTitleInputSize(title: string) {
-  return Math.max(4, Math.min(Array.from(title.trim()).length || 4, 14))
-}
-
-function addSection(type: ResumeSectionType) {
-  const option = sectionTypeOptions.find(item => item.type === type)
-  const section = {
-    id: createResumeId(),
-    title: option?.title || '新栏目',
-    type,
-    items: [createEmptySectionItem()]
-  }
-  resume.content.sections.push(section)
-  collapsedSections[section.id] = false
-  sectionPickerOpen.value = false
-}
-
-function deleteSection(index: number) {
-  const title = resume.content.sections[index]?.title || '此栏目'
-  if (window.confirm(`确定删除“${title}”及其中全部内容吗？`)) {
-    const [removed] = resume.content.sections.splice(index, 1)
-    if (removed) Reflect.deleteProperty(collapsedSections, removed.id)
-  }
-}
-
-function moveSection(index: number, offset: -1 | 1) {
-  const targetIndex = index + offset
-  if (targetIndex < 0 || targetIndex >= resume.content.sections.length) return
-  const [section] = resume.content.sections.splice(index, 1)
-  if (section) resume.content.sections.splice(targetIndex, 0, section)
-}
-
-let draggedSectionMoved = false
-let sectionDragPointerId: number | null = null
-let sectionDragGhost: HTMLElement | null = null
-let sectionDragOffsetX = 0
-let sectionDragOffsetY = 0
-const sectionMoveAnimations = new Map<string, Animation>()
-
-function startSectionDrag(event: PointerEvent, sectionId: string) {
-  if (event.button !== 0) return
-  event.preventDefault()
-  ;(event.currentTarget as HTMLElement).focus({ preventScroll: true })
-  draggedSectionId.value = sectionId
-  dragOverSectionId.value = sectionId
-  draggedSectionMoved = false
-  sectionDragPointerId = event.pointerId
-  createSectionDragGhost(event, sectionId)
-  document.body.style.cursor = 'grabbing'
-  document.body.style.userSelect = 'none'
-  window.addEventListener('pointermove', handleSectionDrag, { passive: false })
-  window.addEventListener('pointerup', stopSectionDrag)
-  window.addEventListener('pointercancel', stopSectionDrag)
-}
-
-function handleSectionDrag(event: PointerEvent) {
-  if (event.pointerId !== sectionDragPointerId || !draggedSectionId.value) return
-  event.preventDefault()
-  positionSectionDragGhost(event.clientX, event.clientY)
-  autoScrollSectionList(event.clientY)
-
-  const targetCard = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-section-id]')
-  const targetId = targetCard?.dataset.sectionId
-  if (!targetCard || !targetId) return
-  dragOverSectionId.value = targetId
-  if (targetId === draggedSectionId.value) return
-
-  const currentIndex = resume.content.sections.findIndex(section => section.id === draggedSectionId.value)
-  const targetIndex = resume.content.sections.findIndex(section => section.id === targetId)
-  if (currentIndex < 0 || targetIndex < 0) return
-
-  const insertAfterTarget = event.clientY > targetCard.getBoundingClientRect().top + targetCard.offsetHeight / 2
-  let nextIndex = targetIndex + (insertAfterTarget ? 1 : 0)
-  if (nextIndex > currentIndex) nextIndex -= 1
-  if (nextIndex === currentIndex) return
-
-  const previousPositions = sectionCardPositions()
-  const [section] = resume.content.sections.splice(currentIndex, 1)
-  if (section) {
-    resume.content.sections.splice(nextIndex, 0, section)
-    draggedSectionMoved = true
-    nextTick(() => animateSectionCards(previousPositions))
-  }
-}
-
-function createSectionDragGhost(event: PointerEvent, sectionId: string) {
-  const source = resumeEditor.value?.querySelector<HTMLElement>(`[data-section-id="${CSS.escape(sectionId)}"]`)
-  const sourceHeader = source?.querySelector<HTMLElement>(':scope > header')
-  if (!source || !sourceHeader) return
-
-  sectionDragGhost?.remove()
-  const sourceRect = source.getBoundingClientRect()
-  sectionDragOffsetX = event.clientX - sourceRect.left
-  sectionDragOffsetY = event.clientY - sourceRect.top
-
-  const ghost = document.createElement('section')
-  ghost.className = 'editor-card section-card section-drag-ghost'
-  ghost.setAttribute('aria-hidden', 'true')
-  Array.from(source.attributes).forEach((attribute) => {
-    if (attribute.name.startsWith('data-v-')) ghost.setAttribute(attribute.name, '')
-  })
-  const header = sourceHeader.cloneNode(true) as HTMLElement
-  const sourceInputs = sourceHeader.querySelectorAll<HTMLInputElement>('input')
-  header.querySelectorAll<HTMLInputElement>('input').forEach((input, index) => {
-    input.value = sourceInputs[index]?.value || ''
-  })
-  header.querySelectorAll<HTMLElement>('button, input').forEach((element) => { element.tabIndex = -1 })
-  ghost.appendChild(header)
-  ghost.style.width = `${sourceRect.width}px`
-  document.body.appendChild(ghost)
-  sectionDragGhost = ghost
-  positionSectionDragGhost(event.clientX, event.clientY)
-  requestAnimationFrame(() => ghost.classList.add('is-visible'))
-}
-
-function positionSectionDragGhost(clientX: number, clientY: number) {
-  if (!sectionDragGhost) return
-  sectionDragGhost.style.transform = `translate3d(${clientX - sectionDragOffsetX}px, ${clientY - sectionDragOffsetY}px, 0) rotate(.35deg) scale(1.015)`
-}
-
-function sectionCardPositions() {
-  return new Map(Array.from(resumeEditor.value?.querySelectorAll<HTMLElement>('[data-section-id]') || []).map(card => (
-    [card.dataset.sectionId || '', card.getBoundingClientRect().top]
-  )))
-}
-
-function animateSectionCards(previousPositions: Map<string, number>) {
-  resumeEditor.value?.querySelectorAll<HTMLElement>('[data-section-id]').forEach((card) => {
-    const id = card.dataset.sectionId || ''
-    const previousTop = previousPositions.get(id)
-    if (previousTop === undefined) return
-    const delta = previousTop - card.getBoundingClientRect().top
-    if (Math.abs(delta) < 1) return
-    sectionMoveAnimations.get(id)?.cancel()
-    const animation = card.animate(
-      [{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }],
-      { duration: 190, easing: 'cubic-bezier(.2, .8, .2, 1)' }
-    )
-    sectionMoveAnimations.set(id, animation)
-    animation.addEventListener('finish', () => sectionMoveAnimations.delete(id), { once: true })
-  })
-}
-
-function autoScrollSectionList(clientY: number) {
-  const edgeSize = 72
-  if (window.matchMedia('(max-width: 800px)').matches) {
-    if (clientY < edgeSize) window.scrollBy(0, -12)
-    else if (clientY > window.innerHeight - edgeSize) window.scrollBy(0, 12)
-    return
-  }
-
-  const editor = resumeEditor.value
-  if (!editor) return
-  const rect = editor.getBoundingClientRect()
-  if (clientY < rect.top + edgeSize) editor.scrollBy(0, -12)
-  else if (clientY > rect.bottom - edgeSize) editor.scrollBy(0, 12)
-}
-
-function stopSectionDrag(event?: PointerEvent) {
-  if (event && event.pointerId !== sectionDragPointerId) return
-  const moved = draggedSectionMoved
-  const droppedSectionId = draggedSectionId.value
-  draggedSectionId.value = null
-  dragOverSectionId.value = null
-  draggedSectionMoved = false
-  sectionDragPointerId = null
-  document.body.style.cursor = ''
-  document.body.style.userSelect = ''
-  window.removeEventListener('pointermove', handleSectionDrag)
-  window.removeEventListener('pointerup', stopSectionDrag)
-  window.removeEventListener('pointercancel', stopSectionDrag)
-  finishSectionDragGhost(droppedSectionId)
-  if (moved) showStatus('栏目顺序已调整')
-}
-
-function finishSectionDragGhost(sectionId: string | null) {
-  const ghost = sectionDragGhost
-  if (!ghost) return
-  sectionDragGhost = null
-  const destination = sectionId
-    ? resumeEditor.value?.querySelector<HTMLElement>(`[data-section-id="${CSS.escape(sectionId)}"]`)?.getBoundingClientRect()
-    : null
-  ghost.style.transition = 'transform 140ms cubic-bezier(.2, .8, .2, 1), opacity 120ms ease'
-  ghost.style.opacity = '0'
-  if (destination) {
-    ghost.style.transform = `translate3d(${destination.left}px, ${destination.top}px, 0) rotate(0) scale(.985)`
-  }
-  window.setTimeout(() => ghost.remove(), 150)
-}
-
-function reorderSectionWithKeyboard(event: KeyboardEvent, sectionId: string) {
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-  event.preventDefault()
-  const index = resume.content.sections.findIndex(section => section.id === sectionId)
-  const offset = event.key === 'ArrowUp' ? -1 : 1
-  if (index < 0 || index + offset < 0 || index + offset >= resume.content.sections.length) return
-  moveSection(index, offset)
-  showStatus(`“${resume.content.sections[index + offset]?.title || '栏目'}”已${offset < 0 ? '上移' : '下移'}`)
-}
-
-function toggleSection(id: string) {
-  collapsedSections[id] = !isSectionCollapsed(id)
-}
-
-function isSectionCollapsed(id: string) {
-  return collapsedSections[id] ?? true
-}
-
-async function addSectionItem(index: number) {
-  const section = resume.content.sections[index]
-  if (!section) return
-  const item = createEmptySectionItem()
-  section.items.push(item)
-  collapsedSections[section.id] = false
-  await nextTick()
-  const entry = Array.from(workspaceBody.value?.querySelectorAll<HTMLElement>('[data-item-id]') || [])
-    .find(element => element.dataset.itemId === item.id)
-  entry?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  entry?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.focus({ preventScroll: true })
-}
-
-function requestEntryDelete(sectionIndex: number, itemIndex: number) {
-  const section = resume.content.sections[sectionIndex]
-  const item = section?.items[itemIndex]
-  if (!section || !item) return
-  const kind = section.type === 'experience' ? '项目' : '条目'
-  const preferredName = section.type === 'experience' ? item.intro || item.heading : item.heading || item.intro
-  const name = preferredName.split(/\r?\n/)[0]?.trim()
-  pendingEntryDelete.value = {
-    sectionId: section.id,
-    itemId: item.id,
-    kind,
-    label: name ? `${kind} ${itemIndex + 1} · ${name.slice(0, 28)}` : `${kind} ${itemIndex + 1}`,
-    description: section.type === 'experience' && section.items.length === 1
-      ? '的项目内容将被清空，公司信息与共用技术栈会保留。'
-      : '及其中填写的内容将被删除，此操作无法撤销。'
-  }
-  nextTick(() => entryDeleteDialog.value?.showModal())
-}
-
-function closeEntryDeleteDialog() {
-  entryDeleteDialog.value?.close()
-  pendingEntryDelete.value = null
-}
-
-function confirmEntryDelete() {
-  const pending = pendingEntryDelete.value
-  if (!pending) return
-  const section = resume.content.sections.find(candidate => candidate.id === pending.sectionId)
-  const itemIndex = section?.items.findIndex(item => item.id === pending.itemId) ?? -1
-  if (!section || itemIndex < 0) {
-    closeEntryDeleteDialog()
-    return
-  }
-
-  if (section.type !== 'experience') {
-    section.items.splice(itemIndex, 1)
-    closeEntryDeleteDialog()
-    showStatus('条目已删除')
-    return
-  }
-
-  const item = section.items[itemIndex]
-  if (!item) {
-    closeEntryDeleteDialog()
-    return
-  }
-  if (section.items.length === 1) {
-    item.intro = ''
-    item.secondary = ''
-    item.bullets = ''
-    item.projectRole = ''
-    closeEntryDeleteDialog()
-    showStatus('最后一个项目的内容已清空')
-    return
-  }
-
-  const [removed] = section.items.splice(itemIndex, 1)
-  if (itemIndex === 0 && removed && section.items[0]) {
-    section.items[0].heading = removed.heading
-    section.items[0].tag = removed.tag
-    section.items[0].range = removed.range
-    section.items[0].badge = removed.badge
-    section.items[0].stack = removed.stack
-  }
-  closeEntryDeleteDialog()
-  showStatus('项目已删除')
 }
 
 function handleAvatar(event: Event) {

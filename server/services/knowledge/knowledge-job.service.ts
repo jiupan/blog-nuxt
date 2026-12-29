@@ -1,3 +1,4 @@
+import { getKnowledgeErrorMessage } from './knowledge-error'
 import type { KnowledgeSyncJob, KnowledgeSyncJobType, Prisma } from '@prisma/client'
 import { prisma } from '~~/server/utils/prisma'
 
@@ -138,7 +139,7 @@ export async function completeKnowledgeJob(
 }
 
 export async function failKnowledgeJob(job: KnowledgeSyncJob, workerId: string, error: unknown) {
-  const message = getErrorMessage(error)
+  const message = getKnowledgeErrorMessage(error)
   const retry = job.attempts < job.maxAttempts
   const nextRunAt = retry
     ? new Date(Date.now() + retryBaseDelayMs * 2 ** Math.max(0, job.attempts - 1))
@@ -221,10 +222,6 @@ async function markTargetFailure(job: KnowledgeSyncJob, message: string, final: 
     }))
   }
   if (operations.length) await prisma.$transaction(operations)
-}
-
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message.slice(0, 2000) : '未知同步错误'
 }
 
 function buildActiveKey(target: KnowledgeJobTarget) {

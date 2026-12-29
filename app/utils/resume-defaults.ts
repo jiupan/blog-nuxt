@@ -1,5 +1,6 @@
 import type { ResumeDocument, ResumeSectionItem, ResumeSectionType, ResumeTemplate } from '~/types/resume'
-import { projectStack, resumeSectionPresentationSchema } from './resume-section-layout'
+import { resumeSectionPresentationSchema } from '../../shared/resume'
+import { projectStack } from './resume-section-layout'
 
 export function createResumeId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`

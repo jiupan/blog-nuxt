@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { requireAdmin } from '~~/server/utils/auth'
 import { ok } from '~~/server/utils/response'
 import { badRequest, parseRequest } from '~~/server/utils/api-error'
-import { relationSources, relationTypes, savePostRelations } from '~~/server/services/related-posts/relation.service'
+import { relationSources, relationTypes } from '~~/shared/post-relations'
+import { savePostRelations } from '~~/server/services/related-posts/relation.service'
 
 const bodySchema = z.object({
   items: z.array(z.object({

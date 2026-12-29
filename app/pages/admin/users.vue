@@ -635,7 +635,6 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type {
-  AdminUserDetail,
   AdminUserListItem,
   AdminUserOverview,
   PaginationPayload,
@@ -643,7 +642,19 @@ import type {
   UserStatusPayload
 } from '~~/types/api'
 import { getApiErrorMessage } from '~/utils/api-error'
-import type { AccountSnapshot, AdminUserAuditItem } from '~~/types/dto/user'
+import type { AccountSnapshot } from '~~/types/dto/user'
+import { useUserDetails } from '~/composables/admin/useUserDetails'
+import {
+  auditChange,
+  roleLabel,
+  statusLabel,
+  auditLabel,
+  aiStatusLabel,
+  formatDate,
+  formatLastLogin,
+  formatDateTime,
+  formatNumber
+} from '~/utils/admin/user-display'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 
@@ -757,7 +768,17 @@ watch(totalPages, (value) => {
 
 const createOpen = ref(false)
 const passwordOpen = ref(false)
-const detailOpen = ref(false)
+const {
+  detailOpen,
+  detail,
+  detailLoading,
+  detailError,
+  auditLoading,
+  openDetail,
+  retryDetail,
+  loadMoreAudit,
+  refreshOpenDetail
+} = useUserDetails()
 const saving = ref(false)
 const actionUserId = ref<number | null>(null)
 const formError = ref('')
@@ -784,17 +805,6 @@ const passwordTarget = ref<AdminUserListItem | null>(null)
 const passwordForm = reactive({ password: '', confirmPassword: '' })
 const canEmailReset = computed(() => emailAvailable.value && !!passwordTarget.value?.emailVerifiedAt && passwordTarget.value.status === 'ACTIVE')
 const emailReset = ref(false)
-const detail = ref<AdminUserDetail | null>(null)
-const detailLoading = ref(false)
-const detailError = ref('')
-const auditLoading = ref(false)
-let detailId: number | undefined
-let detailRequest: AbortController | undefined
-
-watch(detailOpen, (open) => {
-  if (!open) detailRequest?.abort()
-})
-onBeforeUnmount(() => detailRequest?.abort())
 
 function openCreate() {
   Object.assign(createForm, { username: '', email: '', password: '', role: 'USER', status: 'ACTIVE', invite: emailAvailable.value })
@@ -920,7 +930,7 @@ async function confirmManagementAction() {
     managementOpen.value = false
     toast.add({ title: '账号已更新', color: 'success' })
     await refreshAll()
-    if (detailOpen.value && detailId === action.user.id) await loadDetail(action.user.id)
+    await refreshOpenDetail(action.user.id)
   } catch (error) {
     toast.add({ title: getApiErrorMessage(error, { fallback: '操作失败' }), color: 'error' })
   } finally {
@@ -941,104 +951,8 @@ async function sendInvitation(user: AdminUserListItem) {
   }
 }
 
-async function openDetail(user: AdminUserListItem) {
-  detailOpen.value = true
-  await loadDetail(user.id)
-}
-async function loadDetail(id: number) {
-  detailRequest?.abort()
-  const request = new AbortController()
-  detailRequest = request
-  detailId = id
-  detailError.value = ''
-  auditLoading.value = false
-  detailLoading.value = true
-  detail.value = null
-  try {
-    const result = await $fetch<{ data: AdminUserDetail }>(`/api/admin/users/${id}`, { signal: request.signal })
-    if (!request.signal.aborted) detail.value = result.data
-  } catch (error) {
-    if (!request.signal.aborted) detailError.value = getApiErrorMessage(error, { fallback: '加载用户详情失败' })
-  } finally {
-    if (detailRequest === request) detailLoading.value = false
-  }
-}
-function retryDetail() {
-  if (detailId !== undefined) void loadDetail(detailId)
-}
-
-async function loadMoreAudit() {
-  const user = detail.value
-  const request = detailRequest
-  if (!user?.nextAuditCursor || !request || auditLoading.value) return
-  auditLoading.value = true
-  try {
-    const { data } = await $fetch<{ data: { items: AdminUserAuditItem[], nextCursor: number | null } }>(`/api/admin/users/${user.id}/audit`, {
-      query: { cursor: user.nextAuditCursor }, signal: request.signal
-    })
-    if (!request.signal.aborted && detail.value?.id === user.id) {
-      detail.value.recentAuditLogs.push(...data.items)
-      detail.value.nextAuditCursor = data.nextCursor
-    }
-  } catch (error) {
-    if (!request.signal.aborted) toast.add({ title: getApiErrorMessage(error, { fallback: '加载管理记录失败' }), color: 'error' })
-  } finally {
-    if (detailRequest === request) auditLoading.value = false
-  }
-}
-
-function auditChange(log: AdminUserAuditItem) {
-  const before = log.before as { role?: string, status?: string } | null
-  const after = log.after as { role?: string, status?: string } | null
-  if (before?.role && after?.role) return `${roleLabel(before.role)} → ${roleLabel(after.role)}`
-  if (before?.status && after?.status) return `${statusLabel(before.status)} → ${statusLabel(after.status)}`
-  return ''
-}
 async function refreshAll() {
   await Promise.all([refresh(), refreshOverview()])
-}
-function roleLabel(value: string) {
-  return value === 'ADMIN' ? '管理员' : '普通用户'
-}
-function statusLabel(value: string) {
-  return value === 'ACTIVE' ? '正常' : '已禁用'
-}
-function auditLabel(value: string) {
-  return (
-    (
-      {
-        USER_CREATED: '创建用户',
-        USER_ROLE_CHANGED: '修改角色',
-        USER_STATUS_CHANGED: '修改状态',
-        USER_PASSWORD_RESET: '重置密码',
-        USER_RESET_SENT: '发送重置邮件',
-        USER_INVITE_SENT: '发送账号邀请'
-      } as Record<string, string>
-    )[value] || value
-  )
-}
-function aiStatusLabel(value: string) {
-  return ({ SUCCESS: '成功', FAILED: '失败', BLOCKED: '被拦截', PENDING: '待结算' } as Record<string, string>)[value] || value
-}
-function formatDate(value?: string | Date | null) {
-  return value ? new Date(value).toLocaleDateString('zh-CN') : '从未登录'
-}
-function formatLastLogin(value?: string | Date | null) {
-  return value
-    ? new Date(value).toLocaleString('zh-CN', {
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false
-      })
-    : '尚未登录'
-}
-function formatDateTime(value?: string | Date | null) {
-  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '从未登录'
-}
-function formatNumber(value: number) {
-  return new Intl.NumberFormat('zh-CN').format(value)
 }
 </script>
 

@@ -217,6 +217,7 @@ import {
   Eye as EyeIcon,
   FileText as FileTextIcon
 } from '@lucide/vue'
+import { useArticleReading } from '~/composables/article/useArticleReading'
 
 const route = useRoute()
 const config = useRuntimeConfig()
@@ -243,12 +244,14 @@ if (import.meta.dev && import.meta.server) {
 }
 const siteSettings = useSiteSettings()
 const siteName = computed(() => siteSettings.value.site_title || config.public.siteName || 'Jiupan Blog')
-const postSidebarStickyTop = ref('84px')
-const activeTocId = ref('')
-const readingProgress = ref(0)
-const tocListEl = ref<HTMLElement | null>(null)
-let tocScrollTarget: { id: string, until: number } | undefined
-const articleContentEl = ref<HTMLElement | null>(null)
+const {
+  postSidebarStickyTop,
+  activeTocId,
+  readingProgress,
+  tocListEl,
+  articleContentEl,
+  handleTocClick
+} = useArticleReading(post)
 const {
   summaryQuestion, summaryDialogDraft, summaryDialogOpen,
   summaryQuota, summaryNeedsLogin, summaryMessages,
@@ -265,9 +268,6 @@ const {
   goToArticleCitation, focusSummaryDialogInput, handleSummaryComposerKeydown,
   sendSummaryDialogMessage, stopSummaryDialogRequest, resetSummaryConversation
 } = useArticleChat(post, articleContentEl)
-let sidebarResizeObserver: ResizeObserver | undefined
-let tocUpdateFrame: number | undefined
-let tocHeadings: Array<{ id: string, element: HTMLElement }> = []
 const sidebarCategories = computed(() => categoryData.value?.data || [])
 const sidebarTags = computed(() => tagData.value?.data || [])
 const sidebarPosts = computed(() => {
@@ -286,131 +286,6 @@ const heroGradients = [
   'linear-gradient(135deg, #68312e, #a9463e)'
 ]
 const heroGradient = computed(() => heroGradients[post.value.id % heroGradients.length])
-
-onBeforeUnmount(() => {
-  window.removeEventListener('scroll', scheduleTocUpdate)
-  window.removeEventListener('resize', handleViewportResize)
-  sidebarResizeObserver?.disconnect()
-  if (tocUpdateFrame !== undefined) cancelAnimationFrame(tocUpdateFrame)
-})
-
-onMounted(() => {
-  updatePostSidebarStickyTop()
-  setupTocTracking()
-  nextTick(() => requestAnimationFrame(setupCollapsibleCodeBlocks))
-  window.addEventListener('scroll', scheduleTocUpdate, { passive: true })
-  window.addEventListener('resize', handleViewportResize)
-  const sidebar = document.querySelector<HTMLElement>('.post-sidebar')
-
-  if (sidebar && 'ResizeObserver' in window) {
-    sidebarResizeObserver = new ResizeObserver(() => {
-      updatePostSidebarStickyTop()
-      scheduleTocUpdate()
-    })
-    sidebarResizeObserver.observe(sidebar)
-    if (articleContentEl.value) sidebarResizeObserver.observe(articleContentEl.value)
-  }
-})
-
-function setupCollapsibleCodeBlocks() {
-  const content = articleContentEl.value
-  if (!content) return
-
-  for (const block of content.querySelectorAll<HTMLElement>('.md-editor-code')) {
-    const pre = block.querySelector<HTMLElement>('pre')
-    const code = pre?.querySelector<HTMLElement>('code')
-    const actions = block.querySelector<HTMLElement>('.md-editor-code-action')
-
-    if (code && actions && block.dataset.copyReady !== 'true') {
-      block.dataset.copyReady = 'true'
-
-      const copyButton = document.createElement('button')
-      copyButton.type = 'button'
-      copyButton.className = 'code-copy-button'
-      copyButton.innerHTML = codeCopyIcon('copy')
-      copyButton.setAttribute('aria-label', '复制代码')
-      copyButton.title = '复制代码'
-      copyButton.addEventListener('click', async () => {
-        try {
-          await copyText(code.textContent || '')
-          copyButton.innerHTML = codeCopyIcon('check')
-          copyButton.setAttribute('aria-label', '已复制')
-          copyButton.title = '已复制'
-          copyButton.classList.add('is-copied')
-          window.setTimeout(() => {
-            copyButton.innerHTML = codeCopyIcon('copy')
-            copyButton.setAttribute('aria-label', '复制代码')
-            copyButton.title = '复制代码'
-            copyButton.classList.remove('is-copied')
-          }, 1600)
-        } catch {
-          copyButton.setAttribute('aria-label', '复制失败')
-          copyButton.title = '复制失败'
-          copyButton.classList.add('is-copy-error')
-          window.setTimeout(() => {
-            copyButton.setAttribute('aria-label', '复制代码')
-            copyButton.title = '复制代码'
-            copyButton.classList.remove('is-copy-error')
-          }, 1600)
-        }
-      })
-      actions.append(copyButton)
-    }
-
-    if (!pre || pre.scrollHeight <= 480 || block.dataset.collapseReady === 'true') continue
-
-    block.dataset.collapseReady = 'true'
-    block.classList.add('is-code-collapsed')
-
-    const toggle = document.createElement('button')
-    toggle.type = 'button'
-    toggle.className = 'code-collapse-toggle'
-    toggle.textContent = '展开全部代码'
-    toggle.setAttribute('aria-expanded', 'false')
-    toggle.addEventListener('click', () => {
-      const willExpand = block.classList.contains('is-code-collapsed')
-      block.classList.toggle('is-code-collapsed', !willExpand)
-      toggle.textContent = willExpand ? '收起代码' : '展开全部代码'
-      toggle.setAttribute('aria-expanded', String(willExpand))
-
-      if (!willExpand && block.getBoundingClientRect().top < 0) {
-        block.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }
-    })
-    block.append(toggle)
-  }
-}
-
-function codeCopyIcon(icon: 'copy' | 'check') {
-  const path = icon === 'check'
-    ? '<path d="M20 6 9 17l-5-5" />'
-    : '<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />'
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`
-}
-
-async function copyText(value: string) {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value)
-    return
-  }
-
-  const textarea = document.createElement('textarea')
-  textarea.value = value
-  textarea.style.position = 'fixed'
-  textarea.style.opacity = '0'
-  document.body.append(textarea)
-  textarea.select()
-  const copied = document.execCommand('copy')
-  textarea.remove()
-  if (!copied) throw new Error('Copy command failed')
-}
-
-watch(() => post.value.rendered.html, () => {
-  nextTick(() => requestAnimationFrame(() => {
-    setupCollapsibleCodeBlocks()
-    setupTocTracking()
-  }))
-})
 
 const articleDescription = computed(() =>
   post.value.seoDescription?.trim() || post.value.summary?.trim() || post.value.rendered.excerpt || post.value.title
@@ -447,113 +322,6 @@ useHead(() => ({ script: [{ key: 'article-schema', type: 'application/ld+json', 
 function formatDate(value?: string | Date | null) {
   return value ? new Date(value).toLocaleDateString('zh-CN', { timeZone: postTimeZone }) : ''
 }
-
-function handleViewportResize() {
-  updatePostSidebarStickyTop()
-  scheduleTocUpdate()
-}
-
-function updatePostSidebarStickyTop() {
-  const baseTop = 84
-
-  if (window.matchMedia('(max-width: 900px)').matches) {
-    postSidebarStickyTop.value = `${baseTop}px`
-    return
-  }
-
-  const sidebar = document.querySelector<HTMLElement>('.post-sidebar')
-  const toc = sidebar?.querySelector<HTMLElement>('.toc-card')
-
-  if (!sidebar || !toc) {
-    postSidebarStickyTop.value = `${baseTop}px`
-    return
-  }
-
-  const sidebarTop = sidebar.getBoundingClientRect().top
-  const tocTop = toc.getBoundingClientRect().top
-  postSidebarStickyTop.value = `${baseTop - (tocTop - sidebarTop)}px`
-}
-
-function setupTocTracking() {
-  const tocItems = post.value.rendered.toc || []
-  tocHeadings = tocItems.flatMap((item) => {
-    const element = document.getElementById(item.id)
-    return element ? [{ id: item.id, element }] : []
-  })
-  activeTocId.value = tocHeadings[0]?.id || ''
-  scheduleTocUpdate()
-}
-
-function scheduleTocUpdate() {
-  if (tocUpdateFrame !== undefined) return
-  tocUpdateFrame = requestAnimationFrame(() => {
-    tocUpdateFrame = undefined
-    updateActiveToc()
-  })
-}
-
-function updateActiveToc() {
-  const activationTop = window.matchMedia('(max-width: 760px)').matches ? 89 : 121
-  const article = articleContentEl.value?.getBoundingClientRect()
-  if (article) {
-    readingProgress.value = Math.round(Math.min(1, Math.max(0, (activationTop - article.top) / Math.max(1, article.height - window.innerHeight + activationTop))) * 100)
-  }
-  if (!tocHeadings.length) return
-
-  // Keep the selected chapter stable while a smooth jump passes other headings.
-  if (tocScrollTarget && performance.now() < tocScrollTarget.until) {
-    const target = document.getElementById(tocScrollTarget.id)
-    if (target && Math.abs(target.getBoundingClientRect().top - activationTop) > 3) return
-  }
-  tocScrollTarget = undefined
-  let activeId = tocHeadings[0]!.id
-
-  for (const heading of tocHeadings) {
-    if (heading.element.getBoundingClientRect().top > activationTop) break
-    activeId = heading.id
-  }
-
-  if (article && article.bottom <= window.innerHeight) {
-    activeId = tocHeadings.at(-1)!.id
-  }
-
-  if (activeTocId.value !== activeId) {
-    activeTocId.value = activeId
-    void nextTick(revealActiveToc)
-  }
-}
-
-function revealActiveToc() {
-  const list = tocListEl.value
-  // Let readers browse the outline without pulling it away from their pointer or keyboard.
-  if (!list || list.matches(':hover, :focus-within')) return
-  const active = list.querySelector<HTMLElement>('[aria-current="location"]')
-  if (!active) return
-  const bounds = list.getBoundingClientRect()
-  const item = active.getBoundingClientRect()
-  if (item.top < bounds.top || item.bottom > bounds.bottom) {
-    list.scrollTo({ top: list.scrollTop + item.top - bounds.top - list.clientHeight / 2 + item.height / 2, behavior: 'instant' })
-  }
-}
-
-function handleTocClick(event: MouseEvent, id: string) {
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return
-  event.preventDefault()
-  scrollToTocHeading(id)
-}
-
-function scrollToTocHeading(id: string) {
-  const heading = document.getElementById(id)
-  if (!heading) return
-
-  const scrollOffset = window.matchMedia('(max-width: 760px)').matches ? 88 : 120
-  const targetTop = window.scrollY + heading.getBoundingClientRect().top - scrollOffset
-  activeTocId.value = id
-  tocScrollTarget = { id, until: performance.now() + 1800 }
-  window.history.pushState(null, '', `#${encodeURIComponent(id)}`)
-  window.scrollTo({ top: targetTop, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
-}
-
 </script>
 
 <style src="../assets/css/post-hero.css"></style>
@@ -927,65 +695,6 @@ function scrollToTocHeading(id: string) {
   gap: 10px;
 }
 
-.author-card {
-  display: grid;
-  height: 154px;
-  grid-template-columns: 72px minmax(0, 1fr);
-  grid-template-rows: 1fr auto auto;
-  column-gap: 14px;
-  align-items: center;
-  overflow: hidden;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #c7439e, #a51f76);
-  color: white;
-  padding: 16px 18px;
-  box-shadow: 0 18px 40px rgb(96 18 70 / 16%);
-}
-
-.author-avatar {
-  display: grid;
-  width: 72px;
-  height: 72px;
-  grid-row: 1 / 4;
-  place-items: center;
-  margin: 0;
-  border: 4px solid rgb(255 255 255 / 72%);
-  border-radius: 999px;
-  background: #121318;
-  box-shadow: 0 12px 26px rgb(74 10 54 / 18%);
-  font-size: 32px;
-  font-weight: 900;
-}
-
-.author-card h2 {
-  margin: 0;
-  align-self: end;
-  font-size: 18px;
-  font-weight: 900;
-}
-
-.author-card p {
-  margin: 4px 0 12px;
-  color: rgb(255 255 255 / 82%);
-  font-size: 13px;
-}
-
-.author-actions {
-  display: flex;
-  gap: 8px;
-  align-self: end;
-}
-
-.author-actions a {
-  flex: 1;
-  padding: 8px 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-surface) 18%, transparent);
-  text-align: center;
-  font-size: 13px;
-  font-weight: 800;
-}
-
 .info-card.info-card-details {
   display: block;
   padding: 24px 26px 16px;
@@ -1259,16 +968,6 @@ function scrollToTocHeading(id: string) {
   }
 }
 
-.return-card {
-  display: block;
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: #b32683;
-  color: white;
-  text-align: center;
-  font-weight: 900;
-}
-
 @media (max-width: 900px) {
   .post-shell {
     grid-template-columns: 1fr;
@@ -1281,11 +980,6 @@ function scrollToTocHeading(id: string) {
   .post-sidebar {
     position: static;
   }
-
-  .author-card {
-    height: auto;
-    min-height: 154px;
-  }
 }
 
 @media (max-width: 640px) {
@@ -1296,16 +990,6 @@ function scrollToTocHeading(id: string) {
 
   .post-shell::before {
     border-radius: 22px 22px 0 0;
-  }
-
-  .post-sidebar {
-    gap: 0;
-  }
-
-  .post-sidebar :deep(.toc-card),
-  .post-sidebar :deep(.sidebar-section),
-  .post-sidebar :deep(.info-card) {
-    display: none;
   }
 
   .summary-body {

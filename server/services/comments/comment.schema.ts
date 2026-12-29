@@ -1,38 +1,36 @@
 import { z } from 'zod'
+import {
+  COMMENT_BODY_MAX_LENGTH,
+  COMMENT_NAME_MAX_LENGTH,
+  COMMENT_NAME_MIN_LENGTH,
+  countCommentCodePoints
+} from '../../../shared/comment'
 
-export const MAX_COMMENT_BODY_LENGTH = 2000
-export const MIN_DISPLAY_NAME_LENGTH = 2
-export const MAX_DISPLAY_NAME_LENGTH = 24
 export const DEFAULT_THREAD_PAGE_SIZE = 12
 export const MAX_THREAD_PAGE_SIZE = 30
 export const DEFAULT_REPLY_PAGE_SIZE = 20
 export const MAX_REPLY_PAGE_SIZE = 30
 export const REPLY_PREVIEW_COUNT = 2
 
-/** 按 Unicode 码点计数，避免中文昵称被 UTF-16 单元数误判超长。 */
-export function countCodePoints(value: string): number {
-  return Array.from(value).length
-}
-
 const bodySchema = z
   .string()
   .trim()
   .refine((value) => value.length > 0, '评论内容不能为空')
   .refine(
-    (value) => countCodePoints(value) <= MAX_COMMENT_BODY_LENGTH,
-    `评论内容不能超过 ${MAX_COMMENT_BODY_LENGTH} 个字符`
+    (value) => countCommentCodePoints(value) <= COMMENT_BODY_MAX_LENGTH,
+    `评论内容不能超过 ${COMMENT_BODY_MAX_LENGTH} 个字符`
   )
 
 const displayNameSchema = z
   .string()
   .trim()
   .refine(
-    (value) => countCodePoints(value) >= MIN_DISPLAY_NAME_LENGTH,
-    `昵称至少 ${MIN_DISPLAY_NAME_LENGTH} 个字符`
+    (value) => countCommentCodePoints(value) >= COMMENT_NAME_MIN_LENGTH,
+    `昵称至少 ${COMMENT_NAME_MIN_LENGTH} 个字符`
   )
   .refine(
-    (value) => countCodePoints(value) <= MAX_DISPLAY_NAME_LENGTH,
-    `昵称最多 ${MAX_DISPLAY_NAME_LENGTH} 个字符`
+    (value) => countCommentCodePoints(value) <= COMMENT_NAME_MAX_LENGTH,
+    `昵称最多 ${COMMENT_NAME_MAX_LENGTH} 个字符`
   )
 
 const requestIdSchema = z.uuid('请求编号格式不正确')

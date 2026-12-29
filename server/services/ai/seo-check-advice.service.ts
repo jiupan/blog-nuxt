@@ -2,10 +2,10 @@ import type { SeoRuleCheckResult } from '~~/server/services/seo-check/seo-check.
 import { requestAiChatJson } from './client'
 import { parseSeoCheckAdviceResult } from './parsers'
 import { buildSeoCheckPrompt } from './prompts'
-import type { SeoCheckAdviceResult, SummaryPost } from './types'
+import type { SeoCheckAdviceResult, AiPostInput } from './types'
 
 export async function generateSeoCheckAdvice(
-  post: SummaryPost & { seoTitle?: string | null, seoDescription?: string | null },
+  post: AiPostInput & { seoTitle?: string | null, seoDescription?: string | null },
   ruleResult: SeoRuleCheckResult
 ): Promise<SeoCheckAdviceResult> {
   const input = buildSeoCheckPrompt(post, ruleResult)

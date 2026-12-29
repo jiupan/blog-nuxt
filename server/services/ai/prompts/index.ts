@@ -1,13 +1,15 @@
+import { relationTypes } from '~~/shared/post-relations'
+import { markdownToPlainText } from '~~/server/utils/markdown-text'
 import type { RelatedCandidatePost, RelatedCurrentPost } from '~~/server/services/related-posts/candidate.service'
 import type { SeoRuleCheckResult } from '~~/server/services/seo-check/seo-check.service'
-import type { BlogAnswerSource, SummaryPost, WritingAssistantOption } from '../types'
+import type { BlogAnswerSource, AiPostInput, WritingAssistantOption } from '../types'
 
 const maxContentLength = 12000
 
-export function buildSummaryPrompt(post: SummaryPost) {
+export function buildSummaryPrompt(post: AiPostInput) {
   const tags = post.tags?.map((tag) => tag.name).filter(Boolean).join('、') || '无'
   const category = post.category?.name || '未分类'
-  const cleanContent = cleanMarkdown(post.content).slice(0, maxContentLength)
+  const cleanContent = markdownToPlainText(post.content).slice(0, maxContentLength)
 
   return [
     '你是博客文章摘要助手。请只根据给定文章内容总结，不要编造文章没有的信息。',
@@ -25,10 +27,10 @@ export function buildSummaryPrompt(post: SummaryPost) {
   ].join('\n')
 }
 
-export function buildSeoMetaPrompt(post: SummaryPost) {
+export function buildSeoMetaPrompt(post: AiPostInput) {
   const tags = post.tags?.map((tag) => tag.name).filter(Boolean).join('、') || '无'
   const category = post.category?.name || '未分类'
-  const cleanContent = cleanMarkdown(post.content).slice(0, maxContentLength)
+  const cleanContent = markdownToPlainText(post.content).slice(0, maxContentLength)
 
   return [
     '请根据文章内容生成搜索引擎友好的中文 SEO 标题和 SEO 描述。',
@@ -73,7 +75,7 @@ export function buildRelatedPostsPrompt(current: RelatedCurrentPost, candidates:
     '2. 不要选择和当前文章重复的文章。',
     '3. 推荐理由要具体，说明为什么适合继续阅读。',
     '4. reason 控制在 30-80 个中文字符。',
-    '5. type 只能从以下枚举中选择：PREREQUISITE, EXTENSION, SAME_TOPIC, PRACTICE, BACKGROUND。',
+    `5. type 只能从以下枚举中选择：${relationTypes.join(', ')}。`,
     '6. 必须返回严格 JSON，不要包裹 Markdown 代码块。',
     'JSON 结构必须是：{"items":[{"postId":12,"type":"EXTENSION","reason":"推荐理由"}]}',
     '',
@@ -89,7 +91,7 @@ export function buildRelatedPostsPrompt(current: RelatedCurrentPost, candidates:
   ].join('\n')
 }
 
-export function buildWritingAssistantPrompt(post: SummaryPost, options: { categories: WritingAssistantOption[], tags: WritingAssistantOption[] }) {
+export function buildWritingAssistantPrompt(post: AiPostInput, options: { categories: WritingAssistantOption[], tags: WritingAssistantOption[] }) {
   const tags = post.tags?.map((tag) => tag.name).filter(Boolean).join('、') || '无'
   const category = post.category?.name || '未分类'
   const categoryOptions = options.categories.length
@@ -98,7 +100,7 @@ export function buildWritingAssistantPrompt(post: SummaryPost, options: { catego
   const tagOptions = options.tags.length
     ? options.tags.map((item) => `${item.id}:${item.name}`).join('、')
     : '无'
-  const cleanContent = cleanMarkdown(post.content).slice(0, maxContentLength)
+  const cleanContent = markdownToPlainText(post.content).slice(0, maxContentLength)
 
   return [
     '请作为博客写作编辑助手分析当前文章草稿，并给出可直接应用到后台表单的建议。',
@@ -126,10 +128,10 @@ export function buildWritingAssistantPrompt(post: SummaryPost, options: { catego
   ].join('\n')
 }
 
-export function buildSeoCheckPrompt(post: SummaryPost & { seoTitle?: string | null, seoDescription?: string | null }, ruleResult: SeoRuleCheckResult) {
+export function buildSeoCheckPrompt(post: AiPostInput & { seoTitle?: string | null, seoDescription?: string | null }, ruleResult: SeoRuleCheckResult) {
   const tags = post.tags?.map((tag) => tag.name).filter(Boolean).join('、') || '无'
   const category = post.category?.name || '未分类'
-  const cleanContent = cleanMarkdown(post.content).slice(0, maxContentLength)
+  const cleanContent = markdownToPlainText(post.content).slice(0, maxContentLength)
   const issueText = ruleResult.issues
     .filter((issue) => issue.type !== 'success')
     .map((issue) => `${issue.title}：${issue.description}`)
@@ -169,7 +171,7 @@ export function buildBlogAnswerPrompt(question: string, sources: BlogAnswerSourc
       `title: ${source.title}`,
       `slug: ${source.slug}`,
       `heading: ${source.headingPath || '文章片段'}`,
-      `content: ${cleanMarkdown(source.excerpt).slice(0, 900)}`
+      `content: ${markdownToPlainText(source.excerpt).slice(0, 900)}`
     ].join('\n')
   }).join('\n\n---\n\n')
 
@@ -200,16 +202,4 @@ export function buildBlogAnswerStreamPrompt(question: string, sources: BlogAnswe
       '6. 在有来源支持的句末紧接 [ref:编号]，例如「该任务需要逐步验证。[ref:2]」。编号必须是实际支持该句的 sourceId；有多个来源时逐个标记，禁止编造编号或单独列参考列表。',
       ''
     ].join('\n'))
-}
-
-function cleanMarkdown(content: string) {
-  return content
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[[^\]]*]\([^)]+\)/g, ' ')
-    .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/[#>*_~-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
 }

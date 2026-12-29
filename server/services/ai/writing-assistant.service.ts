@@ -1,10 +1,10 @@
 import { requestAiChatJson } from './client'
 import { parseWritingAssistantResult } from './parsers'
 import { buildWritingAssistantPrompt } from './prompts'
-import type { SummaryPost, WritingAssistantOption, WritingAssistantResult } from './types'
+import type { AiPostInput, WritingAssistantOption, WritingAssistantResult } from './types'
 
 export async function generateWritingAssistant(
-  post: SummaryPost,
+  post: AiPostInput,
   options: { categories: WritingAssistantOption[], tags: WritingAssistantOption[] }
 ): Promise<WritingAssistantResult> {
   const input = buildWritingAssistantPrompt(post, options)

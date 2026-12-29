@@ -1,11 +1,12 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { Prisma } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
-    $executeRawUnsafe: vi.fn(),
+    $executeRaw: vi.fn(),
     $queryRawUnsafe: vi.fn(),
     postChunk: {
       count: vi.fn(),
@@ -21,9 +22,8 @@ vi.mock('../server/utils/prisma', () => ({
 }))
 
 const {
-  deletePostChunksByPostId,
   getPostChunkIndexStats,
-  insertPostChunk,
+  replacePostChunks,
   keywordSearchKnowledgeFileChunks,
   keywordSearchPostChunks,
   vectorSearchKnowledgeFileChunks,
@@ -31,18 +31,21 @@ const {
 } = await import('../server/services/rag/post-chunk.repository')
 
 describe('post chunk repository writes', () => {
+  const tx = prismaMock as unknown as Prisma.TransactionClient
+
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
   it('deletes post chunks by post id', async () => {
-    await deletePostChunksByPostId(12)
+    await replacePostChunks(tx, 12, [], [], 'model', 1536)
+    expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
 
     expect(prismaMock.postChunk.deleteMany).toHaveBeenCalledWith({ where: { postId: 12 } })
   })
 
-  it('inserts chunks with vector literal and JSON tag ids as bound parameters', async () => {
-    await insertPostChunk({
+  it('replaces chunks for the selected post with formatted vectors and JSON tag ids', async () => {
+    await replacePostChunks(tx, 1, [{
       postId: 1,
       chunkIndex: 2,
       title: 'Title',
@@ -55,12 +58,12 @@ describe('post chunk repository writes', () => {
       categoryId: 3,
       tagIds: [4, 5],
       embeddingText: 'text'
-    }, [0.1, Number.NaN, 0.333333333], 'text-embedding-3-small', 1536)
+    }], [[0.1, Number.NaN, 0.333333333]], 'text-embedding-3-small', 1536)
 
-    const [sql, ...params] = prismaMock.$executeRawUnsafe.mock.calls[0]!
+    expect(prismaMock.postChunk.deleteMany).toHaveBeenCalledWith({ where: { postId: 1 } })
+    const [sql, ...params] = prismaMock.$executeRaw.mock.calls[0]!
 
-    expect(sql).toContain('INSERT INTO "PostChunk"')
-    expect(sql).toContain('$14::vector')
+    expect(sql.join('')).toContain('INSERT INTO "PostChunk"')
     expect(params).toEqual([
       1,
       2,
@@ -75,7 +78,7 @@ describe('post chunk repository writes', () => {
       '[4,5]',
       'text-embedding-3-small',
       1536,
-      '[0.10000000,0,0.33333333]'
+      expect.objectContaining({ sql: "'[0.10000000,0,0.33333333]'::vector" })
     ])
   })
 })

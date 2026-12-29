@@ -1,21 +1,4 @@
-import { z } from 'zod'
 import type { ResumeBlockConfig, ResumeBlockKey, ResumeSection, ResumeSectionPresentation, ResumeTemplate } from '../types/resume'
-
-const blockSchema = z.object({
-  key: z.enum(['heading', 'secondary', 'intro', 'stack', 'bullets']),
-  visible: z.boolean(),
-  label: z.string().max(100),
-  style: z.enum(['tags', 'text']).optional()
-})
-const blocksSchema = z.array(blockSchema).max(5).refine(
-  blocks => new Set(blocks.map(block => block.key)).size === blocks.length,
-  '内容块不能重复'
-)
-
-export const resumeSectionPresentationSchema = z.object({
-  blocks: blocksSchema,
-  projectBlocks: blocksSchema.optional()
-})
 
 export type ResumeBlockScope = 'blocks' | 'projectBlocks'
 

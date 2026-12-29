@@ -1,6 +1,13 @@
-import type { AiRelatedPostItem } from '~~/server/services/related-posts/recommendation-validator'
+import type { SeoCheckResult } from '~~/types/dto/ai'
 
-export type SummaryPost = {
+export type { SummaryResult as PostSummaryResult, WritingAssistantResult } from '~~/types/dto/ai'
+export type {
+  AiBlogAnswerOutput as BlogAnswerResult,
+  AiRelatedPostsOutput as RelatedPostsResult,
+  AiSeoMetaOutput as SeoMetaResult
+} from './schemas'
+
+export type AiPostInput = {
   title: string
   summary?: string | null
   content: string
@@ -12,45 +19,12 @@ export type SummaryPost = {
   }>
 }
 
-export type PostSummaryResult = {
-  summary: string
-  highlights: string[]
-  audience: string
-  questions: string[]
-}
-
-export type SeoMetaResult = {
-  seoTitle: string
-  seoDescription: string
-}
-
-export type RelatedPostsResult = {
-  items: AiRelatedPostItem[]
-}
-
 export type WritingAssistantOption = {
   id: number
   name: string
 }
 
-export type WritingAssistantResult = {
-  summary: string
-  seoTitle: string
-  seoDescription: string
-  suggestedCategoryIds: number[]
-  suggestedTagIds: number[]
-  completionScore: number
-  missingPoints: string[]
-  titleSuggestions: string[]
-  writingAdvice: string[]
-}
-
-export type SeoCheckAdviceResult = {
-  seoTitle: string
-  seoDescription: string
-  fixes: string[]
-  keywordSuggestions: string[]
-}
+export type SeoCheckAdviceResult = SeoCheckResult['advice']
 
 export type BlogAnswerSource = {
   sourceId: number
@@ -58,9 +32,4 @@ export type BlogAnswerSource = {
   slug: string
   headingPath?: string | null
   excerpt: string
-}
-
-export type BlogAnswerResult = {
-  answer: string
-  citationIds: number[]
 }

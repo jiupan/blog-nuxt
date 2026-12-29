@@ -1,3 +1,4 @@
+import type { MonthlyReviewResult } from '~~/types/dto/ai'
 import type { Category, Post, PostTag, Tag } from '@prisma/client'
 import { prisma } from '~~/server/utils/prisma'
 import { badRequest } from '~~/server/utils/api-error'
@@ -5,28 +6,6 @@ import { badRequest } from '~~/server/utils/api-error'
 type ReviewPost = Post & {
   category: Category | null
   tags: Array<PostTag & { tag: Tag }>
-}
-
-export type MonthlyReviewResult = {
-  month: string
-  summary: {
-    postCount: number
-    totalViews: number
-    topCategory?: string | null
-    topTags: string[]
-  }
-  posts: Array<{
-    id: number
-    title: string
-    slug: string
-    summary?: string | null
-    viewCount: number
-    publishedAt: string
-    category?: string | null
-    tags: string[]
-  }>
-  highlights: string[]
-  markdown: string
 }
 
 export async function getMonthlyReview(month: string): Promise<MonthlyReviewResult> {
@@ -72,11 +51,6 @@ export async function getMonthlyReview(month: string): Promise<MonthlyReviewResu
     highlights,
     markdown: buildMarkdown(month, normalizedPosts, highlights)
   }
-}
-
-export function getCurrentMonth() {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 }
 
 function parseMonthRange(month: string) {

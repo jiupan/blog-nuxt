@@ -259,7 +259,7 @@
               {{ image.name }}
             </button>
             <div>
-              <span>{{ formatSize(image.size) }}</span>
+              <span>{{ formatGallerySize(image.size) }}</span>
               <UButton
                 size="xs"
                 color="neutral"
@@ -368,7 +368,7 @@
             <div><dt>文件格式</dt><dd>{{ previewImage.type }}</dd></div>
             <div>
               <dt>文件大小</dt>
-              <dd>{{ formatSize(previewImage.size) }}</dd>
+              <dd>{{ formatGallerySize(previewImage.size) }}</dd>
             </div>
             <div>
               <dt>图片尺寸</dt>
@@ -380,7 +380,7 @@
             </div>
             <div>
               <dt>上传 / 更新</dt>
-              <dd>{{ formatDate(previewImage.updatedAt) }}</dd>
+              <dd>{{ formatGalleryDate(previewImage.updatedAt) }}</dd>
             </div>
           </dl>
           <UFormField label="图片地址">
@@ -496,36 +496,22 @@
 </template>
 
 <script setup lang="ts">
+import type { GalleryImage, GalleryUsage, MemeGroup } from '~~/types/dto/media'
+import { formatGallerySize, formatGalleryDate } from '~/utils/gallery-format'
 import { uploadGalleryFiles, type FailedGalleryUpload } from '~/utils/gallery-upload'
 import { getApiErrorMessage } from '~/utils/api-error'
+import { useGalleryPagination } from '~/composables/admin/useGalleryPagination'
 
 definePageMeta({
   layout: 'admin',
   middleware: 'admin-auth'
 })
 
-type GalleryImage = {
-  randomEnabled?: boolean
-  filename?: string
-  name: string
-  path: string
-  url: string
-  size: number
-  type: string
-  collection?: 'images' | 'covers' | 'memes'
-  memeGroup?: string
-  updatedAt: string
-}
-
-type MemeGroup = { id: string; name: string }
-
-type FailedUpload = FailedGalleryUpload
-const failedUploads = ref<FailedUpload[]>([])
+const failedUploads = ref<FailedGalleryUpload[]>([])
 const moveGroup = ref('ungrouped')
 const updatingImages = ref(false)
 const usageLoading = ref(false)
 const usageError = ref('')
-type GalleryUsage = { posts: Array<{ id: number, title: string, use: string }>, settings: string[], bookmarks: Array<{ id: number, title: string }> }
 const usage = ref<GalleryUsage>({ posts: [], settings: [], bookmarks: [] })
 const hasGalleryReferences = (references: GalleryUsage) => Boolean(references.posts.length || references.settings.length || references.bookmarks.length)
 async function loadUsage(path: string) {
@@ -553,7 +539,7 @@ async function updateImages(paths: string[], changes: { inRandomPool?: boolean, 
 }
 async function retryUploads() {
   if (uploadingCollection.value) return
-  const groups = new Map<string, FailedUpload[]>()
+  const groups = new Map<string, FailedGalleryUpload[]>()
   for (const item of failedUploads.value) {
     const key = item.collection + ':' + item.group
     groups.set(key, [...(groups.get(key) || []), item])
@@ -562,45 +548,11 @@ async function retryUploads() {
 }
 
 const toast = useToast()
-const searchQuery = ref('')
-const activeCollection = ref<'images' | 'covers' | 'memes'>('images')
-const galleryPurpose = computed(() => ({
-  images: { short: '正文插图、专用封面，不参与随机选取', full: '正文插图和手动指定的文章封面，默认不参与随机选取。' },
-  covers: { short: '未指定封面时选取，停用不影响已有文章', full: '保存文章时，未指定封面会从启用的图片中随机选取并固定保存。停用只影响后续选取，不会改变已有文章。' },
-  memes: { short: '首页装饰、写作插图，暂未接入评论', full: '用于首页装饰及写作插图；这里的图片暂未接入评论表情选择器。调整分组不改变图片地址。' }
-})[activeCollection.value])
 const uploadingCollection = ref<'images' | 'covers' | 'memes' | null>(null)
 const deletingPath = ref<string | null>(null)
 const imageInputRef = ref<HTMLInputElement | null>(null)
 const coverInputRef = ref<HTMLInputElement | null>(null)
 const memeInputRef = ref<HTMLInputElement | null>(null)
-const galleryGrid = ref<HTMLElement | null>(null)
-const gridColumns = ref(4)
-const pageSize = computed(() => gridColumns.value * 3)
-let gridObserver: ResizeObserver | undefined
-watch(galleryGrid, grid => {
-  gridObserver?.disconnect()
-  if (!grid) return
-  const measure = () => {
-    const tracks = getComputedStyle(grid).gridTemplateColumns.split(/\s+/).filter(value => value.endsWith('px'))
-    if (tracks.length) gridColumns.value = tracks.length
-  }
-  measure()
-  if (typeof ResizeObserver !== 'undefined') {
-    gridObserver = new ResizeObserver(measure)
-    gridObserver.observe(grid)
-  }
-}, { flush: 'post' })
-watch(gridColumns, () => {
-  regularPage.value = 1
-  coverPage.value = 1
-  memePage.value = 1
-})
-onBeforeUnmount(() => gridObserver?.disconnect())
-const regularPage = ref(1)
-const coverPage = ref(1)
-const memePage = ref(1)
-const activeMemeGroup = ref('ungrouped')
 
 const { data, refresh, error, pending } = await useFetch<{ data: GalleryImage[] }>('/api/admin/gallery')
 const { data: memeGroupsData, refresh: refreshMemeGroups } = await useFetch<{ data: MemeGroup[] }>(
@@ -608,11 +560,22 @@ const { data: memeGroupsData, refresh: refreshMemeGroups } = await useFetch<{ da
 )
 
 const images = computed(() => data.value?.data || [])
-const regularImages = computed(() =>
-  images.value.filter((image) => image.collection === 'images' || !image.collection)
-)
-const coverImages = computed(() => images.value.filter((image) => image.collection === 'covers'))
-const memeImages = computed(() => images.value.filter((image) => image.collection === 'memes'))
+const {
+  searchQuery,
+  activeCollection,
+  galleryPurpose,
+  galleryGrid,
+  pageSize,
+  memePage,
+  activeMemeGroup,
+  regularImages,
+  coverImages,
+  memeImages,
+  activeFilteredCount,
+  activePage,
+  activeTotalPages,
+  activePageImages
+} = useGalleryPagination(images)
 const memeGroups = computed(() => memeGroupsData.value?.data || [])
 const memeGroupTabs = computed(() => [
   { id: 'ungrouped', name: '未分组', count: memeImages.value.filter((image) => !image.memeGroup).length },
@@ -647,43 +610,6 @@ const galleryTabs = computed(() => [
 const activeTab = computed(
   () => galleryTabs.value.find((tab) => tab.value === activeCollection.value) || galleryTabs.value[0]!
 )
-const filteredRegularImages = computed(() => filterImages(regularImages.value))
-const filteredCoverImages = computed(() => filterImages(coverImages.value))
-const activeMemeImages = computed(() =>
-  memeImages.value.filter((image) =>
-    activeMemeGroup.value === 'ungrouped' ? !image.memeGroup : image.memeGroup === activeMemeGroup.value
-  )
-)
-const filteredMemeImages = computed(() => filterImages(activeMemeImages.value))
-const activeFilteredCount = computed(() => {
-  if (activeCollection.value === 'covers') return filteredCoverImages.value.length
-  if (activeCollection.value === 'memes') return filteredMemeImages.value.length
-  return filteredRegularImages.value.length
-})
-const regularTotalPages = computed(() => totalPages(filteredRegularImages.value.length))
-const coverTotalPages = computed(() => totalPages(filteredCoverImages.value.length))
-const memeTotalPages = computed(() => totalPages(filteredMemeImages.value.length))
-const paginatedRegularImages = computed(() => paginateImages(filteredRegularImages.value, regularPage.value))
-const paginatedCoverImages = computed(() => paginateImages(filteredCoverImages.value, coverPage.value))
-const paginatedMemeImages = computed(() => paginateImages(filteredMemeImages.value, memePage.value))
-
-watch(searchQuery, () => {
-  regularPage.value = 1
-  coverPage.value = 1
-  memePage.value = 1
-})
-
-watch(regularTotalPages, (value) => {
-  regularPage.value = clampPage(regularPage.value, value)
-})
-
-watch(coverTotalPages, (value) => {
-  coverPage.value = clampPage(coverPage.value, value)
-})
-
-watch(memeTotalPages, (value) => {
-  memePage.value = clampPage(memePage.value, value)
-})
 
 function openActiveUpload() {
   const input =
@@ -775,27 +701,6 @@ async function uploadSelectedFiles(files: File[], collection: 'images' | 'covers
   }
 }
 
-function filterImages(source: GalleryImage[]) {
-  const query = searchQuery.value.trim().toLowerCase()
-  if (!query) return source
-  return source.filter((image) => {
-    return image.name.toLowerCase().includes(query) || image.url.toLowerCase().includes(query) || Boolean(image.filename?.toLowerCase().includes(query))
-  })
-}
-
-function totalPages(total: number) {
-  return Math.max(1, Math.ceil(total / pageSize.value))
-}
-
-function clampPage(page: number, total: number) {
-  return Math.min(Math.max(page, 1), total)
-}
-
-function paginateImages(source: GalleryImage[], page: number) {
-  const start = (clampPage(page, totalPages(source.length)) - 1) * pageSize.value
-  return source.slice(start, start + pageSize.value)
-}
-
 async function copyUrl(url: string) {
   try {
     await navigator.clipboard.writeText(url)
@@ -828,50 +733,9 @@ async function deleteImage(image: GalleryImage) {
   }
 }
 
-function formatSize(size: number) {
-  if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`
-  if (size >= 1024) return `${Math.round(size / 1024)} KB`
-  return `${size} B`
-}
-
-function formatDate(value: string) {
-  return new Date(value).toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  })
-}
-
 function getErrorMessage(error: unknown) {
   return getApiErrorMessage(error)
 }
-const activePage = computed({
-  get: () =>
-    activeCollection.value === 'covers'
-      ? coverPage.value
-      : activeCollection.value === 'memes'
-        ? memePage.value
-        : regularPage.value,
-  set: (value) => {
-    if (activeCollection.value === 'covers') coverPage.value = value
-    else if (activeCollection.value === 'memes') memePage.value = value
-    else regularPage.value = value
-  }
-})
-const activeTotalPages = computed(() =>
-  activeCollection.value === 'covers'
-    ? coverTotalPages.value
-    : activeCollection.value === 'memes'
-      ? memeTotalPages.value
-      : regularTotalPages.value
-)
-const activePageImages = computed(() =>
-  activeCollection.value === 'covers'
-    ? paginatedCoverImages.value
-    : activeCollection.value === 'memes'
-      ? paginatedMemeImages.value
-      : paginatedRegularImages.value
-)
 const selectedPaths = ref<string[]>([])
 const batchDeleting = ref(false)
 const previewImage = ref<GalleryImage | null>(null)

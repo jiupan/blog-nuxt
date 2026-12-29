@@ -8,7 +8,11 @@ let dispose: (() => void) | undefined
 afterEach(() => { dispose?.(); document.body.innerHTML = ''; vi.restoreAllMocks() })
 
 function mount(page = 1, total = 3) {
-  const main = document.createElement('main')
+  const main = document.createElement('div')
+  main.setAttribute('data-post-list', '')
+  const heading = document.createElement('h1')
+  const pager = document.createElement('div')
+  main.append(heading, pager)
   document.body.append(main)
   vi.spyOn(main, 'getBoundingClientRect').mockReturnValue({ top: 400 } as DOMRect)
   const order: string[] = []
@@ -22,17 +26,26 @@ function mount(page = 1, total = 3) {
     setup(props, { slots }) { return () => h('a', { href: props.to, onClick: (e: MouseEvent) => { e.preventDefault(); order.push('navigation') } }, slots.default?.()) }
   }))
   app.component('UIcon', defineComponent({ render: () => h('span') }))
-  app.mount(main)
+  app.mount(pager)
   dispose = () => app.unmount()
-  return { main, scroll, order, push, second: main.querySelector<HTMLAnchorElement>('a[data-page="2"]')! }
+  return { main, heading, scroll, order, push, second: main.querySelector<HTMLAnchorElement>('a[data-page="2"]')! }
 }
 
 it('positions at the page top before navigation starts, using instant scroll despite global smooth CSS', () => {
   const { main, scroll, order, second } = mount()
-  second.click()
+  second.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
   expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: 'instant' })
   expect(order).toEqual(['scroll', 'navigation'])
-  expect(document.activeElement).toBe(main)
+  expect(main.hasAttribute('tabindex')).toBe(false)
+  expect(main.contains(document.activeElement)).toBe(false)
+})
+
+it('keeps keyboard navigation at the start of the results without focusing the whole list', () => {
+  const { main, heading, second } = mount()
+  second.focus()
+  second.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+  expect(document.activeElement).toBe(heading)
+  expect(main.hasAttribute('tabindex')).toBe(false)
 })
 
 it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }])('does not move the current page when opening a link separately: %j', modifiers => {
@@ -86,4 +99,5 @@ it('caps the input at the last page and scrolls before jumping there', () => {
   submit()
   expect(push).toHaveBeenCalledWith('/?page=6')
   expect(order).toEqual(['scroll', 'jump'])
+  expect(document.activeElement).toBe(main.querySelector('h1'))
 })

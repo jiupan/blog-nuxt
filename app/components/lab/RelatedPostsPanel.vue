@@ -49,7 +49,7 @@ defineProps<{
   error: string
   items: RecommendResultItem[]
   isAdmin: boolean
-  relationTypeLabel: (type: string) => string
+  relationTypeLabel: (type: RecommendResultItem['type']) => string
 }>()
 
 defineEmits<{

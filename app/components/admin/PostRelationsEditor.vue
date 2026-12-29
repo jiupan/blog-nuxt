@@ -52,7 +52,8 @@
 </template>
 
 <script setup lang="ts">
-import type { PostRelationItem, RelationType } from './post-form.types'
+import { relationLabels, relationTypes } from '~~/shared/post-relations'
+import type { PostRelationItem } from './post-form.types'
 
 defineProps<{
   generating: boolean
@@ -66,13 +67,7 @@ defineEmits<{
 
 const items = defineModel<PostRelationItem[]>({ required: true })
 
-const relationTypeOptions: Array<{ value: RelationType, label: string }> = [
-  { value: 'PREREQUISITE', label: '前置阅读' },
-  { value: 'EXTENSION', label: '延伸阅读' },
-  { value: 'SAME_TOPIC', label: '同主题' },
-  { value: 'PRACTICE', label: '实战补充' },
-  { value: 'BACKGROUND', label: '背景知识' }
-]
+const relationTypeOptions = relationTypes.map(value => ({ value, label: relationLabels[value] }))
 
 function removeRelation(index: number) {
   items.value.splice(index, 1)

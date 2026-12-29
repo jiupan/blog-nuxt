@@ -1,5 +1,8 @@
 import { shouldSendChat, trapChatFocus } from '~/utils/chat-interaction'
 import type { ArticleChatCitation } from '~/utils/article-chat-markdown'
+import { useChatHistory, type ArticleConversationItem } from '~/composables/article/useChatHistory'
+import { consumeArticleChatStream, readStreamHttpError, getArticleChatError } from '~/utils/article-chat-stream'
+import { useArticleCitation } from '~/composables/article/useArticleCitation'
 
 export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleContentEl: Ref<HTMLElement | null>) {
   const lifetime = new AbortController()
@@ -10,20 +13,24 @@ export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleCon
   const summaryQuota = ref<import('~~/types/dto/user').AiQuota>()
   const summaryNeedsLogin = ref(false)
   type ArticleChatMessage = { id: number | string, role: 'USER' | 'ASSISTANT', content: string, status: string, citations?: ArticleChatCitation[], error?: string | null }
-  type ArticleConversationItem = { id: number, status: 'ACTIVE' | 'ARCHIVED', title: string, messageCount: number, lastMessageAt: string, createdAt: string }
   const summaryMessages = ref<ArticleChatMessage[]>([])
   const summaryStreamingId = ref<string | null>(null)
   const summaryReferenceSelections = ref<Record<string, { block: number, referenceId: number } | null>>({})
   const summaryConversationId = ref<number | null>(null)
   const summaryEntryLabel = computed(() => summaryQuestion.value.trim() ? '发送' : summaryConversationId.value || summaryMessages.value.length ? '继续对话' : '打开对话')
   const summaryEntryButton = ref<HTMLButtonElement | null>(null)
-  const summaryHistoryOpen = ref(false)
-  const summaryHistoryLoading = ref(false)
-  const summaryHistoryQuery = ref('')
-  const summaryHistoryItems = ref<ArticleConversationItem[]>([])
-  const summaryHistoryPage = ref(1)
-  const summaryHistoryHasMore = ref(false)
-  const summaryHistoryTotal = ref(0)
+  const {
+    summaryHistoryOpen,
+    summaryHistoryLoading,
+    summaryHistoryQuery,
+    summaryHistoryItems,
+    summaryHistoryHasMore,
+    summaryHistoryTotal,
+    summaryHistoryGroups,
+    toggleSummaryHistory,
+    loadSummaryHistory,
+    formatConversationTime
+  } = useChatHistory(post, lifetime, setSummaryError)
   const summaryDialogLoading = ref(false)
   const summaryDialogError = ref('')
   const summaryRetryAction = shallowRef<(() => Promise<void>) | null>(null)
@@ -32,8 +39,6 @@ export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleCon
   const summaryDialogEl = ref<HTMLElement | null>(null)
   const summaryViewportStyle = ref<Record<string, string>>({})
   let summaryLastAttempt: { question: string, userId: number | string, assistantId: string } | null = null
-  let summaryHistoryVersion = 0
-  let summaryHistoryTimer: ReturnType<typeof setTimeout> | undefined
   let unlockSummaryModal: (() => void) | null = null
   function setSummaryError(error: unknown, retry: () => Promise<void>, label: string) {
     summaryDialogError.value = getArticleChatError(error)
@@ -45,11 +50,6 @@ export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleCon
     await nextTick()
     const input = summaryDialogInput.value
     if (input) { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 116) + 'px' }
-  })
-  watch(summaryHistoryQuery, () => {
-    ++summaryHistoryVersion
-    clearTimeout(summaryHistoryTimer)
-    summaryHistoryTimer = setTimeout(() => { void loadSummaryHistory(true) }, 250)
   })
   watch(summaryDialogOpen, async open => {
     unlockSummaryModal?.()
@@ -83,15 +83,6 @@ export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleCon
   let summaryResumeScroll = false
   let summaryFocusOnOpen = false
   let summaryViewRestored = false
-  const summaryHistoryGroups = computed(() => {
-    const items = summaryHistoryItems.value
-    const groups = new Map<string, ArticleConversationItem[]>()
-    for (const item of items) {
-      const label = conversationDateGroup(item.lastMessageAt)
-      groups.set(label, [...(groups.get(label) || []), item])
-    }
-    return [...groups].map(([label, groupedItems]) => ({ label, items: groupedItems }))
-  })
 
   onMounted(() => {
     void restoreSummaryConversation()
@@ -100,10 +91,8 @@ export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleCon
 
   onBeforeUnmount(() => {
     disposed = true
-    ++summaryHistoryVersion
     lifetime.abort()
     unlockSummaryModal?.()
-    clearTimeout(summaryHistoryTimer)
     summaryDialogController?.abort()
     window.removeEventListener('keydown', handleSummaryDialogEscape)
   })
@@ -132,36 +121,6 @@ export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleCon
     unlockSummaryModal?.()
     unlockSummaryModal = null
     summaryEntryButton.value?.focus({ preventScroll: true })
-  }
-
-  async function toggleSummaryHistory() {
-    summaryHistoryOpen.value = !summaryHistoryOpen.value
-    if (summaryHistoryOpen.value) await loadSummaryHistory(true)
-  }
-
-  async function loadSummaryHistory(reset: boolean) {
-    if (summaryHistoryLoading.value && !reset) return
-    const version = ++summaryHistoryVersion
-    if (reset) {
-      summaryHistoryPage.value = 1
-      summaryHistoryItems.value = []
-    }
-    summaryHistoryLoading.value = true
-    try {
-      const response = await $fetch<{ data: { items: ArticleConversationItem[], pagination: { page: number, total: number, hasMore: boolean } } }>(`/api/posts/${post.value.slug}/chat/conversations`, {
-        signal: lifetime.signal,
-        query: { page: summaryHistoryPage.value, pageSize: 20, search: summaryHistoryQuery.value.trim() || undefined }
-      })
-      if (version !== summaryHistoryVersion) return
-      summaryHistoryItems.value.push(...response.data.items)
-      summaryHistoryTotal.value = response.data.pagination.total
-      summaryHistoryHasMore.value = response.data.pagination.hasMore
-      if (response.data.pagination.hasMore) summaryHistoryPage.value += 1
-    } catch (error: unknown) {
-      if (version === summaryHistoryVersion) setSummaryError(error, () => loadSummaryHistory(true), '重新加载历史')
-    } finally {
-      if (version === summaryHistoryVersion) summaryHistoryLoading.value = false
-    }
   }
 
   async function switchSummaryConversation(conversationId: number) {
@@ -210,48 +169,7 @@ export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleCon
     }
   }
 
-  function conversationDateGroup(value: string) {
-    const date = new Date(value)
-    const today = new Date(); today.setHours(0, 0, 0, 0)
-    const target = new Date(date); target.setHours(0, 0, 0, 0)
-    const days = Math.round((today.getTime() - target.getTime()) / 86400000)
-    if (days === 0) return '今天'
-    if (days <= 7) return '最近 7 天'
-    return '更早'
-  }
-
-  function formatConversationTime(value: string) {
-    const date = new Date(value)
-    return conversationDateGroup(value) === '今天'
-      ? date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-      : date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
-  }
-
-  function goToArticleCitation(citation: ArticleChatCitation) {
-    const path = citation.headingPath?.split(' / ').map(normalizeHeadingText).join('/')
-    const headings = [...(articleContentEl.value?.querySelectorAll<HTMLElement>('h2, h3') || [])]
-    let parent = ''
-    const matches = headings.filter(heading => {
-      const name = normalizeHeadingText(heading.textContent)
-      if (heading.tagName === 'H2') parent = name
-      const headingPath = heading.tagName === 'H3' && parent ? `${parent}/${name}` : name
-      return path && headingPath === path
-    })
-    const target = matches.length === 1 ? matches[0] : articleContentEl.value
-
-    closeSummaryDialog()
-    window.requestAnimationFrame(() => {
-      if (!target) return
-      if (!target.hasAttribute('tabindex')) target.tabIndex = -1
-      target.focus({ preventScroll: true })
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      target.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' })
-    })
-  }
-
-  function normalizeHeadingText(value?: string | null) {
-    return (value || '').replace(/[\s＃#*_`]/g, '')
-  }
+  const { goToArticleCitation } = useArticleCitation(articleContentEl, closeSummaryDialog)
 
   function focusSummaryDialogInput() {
     if (summaryViewRestored || !summaryConversationRestored.value) return
@@ -421,37 +339,6 @@ export function useArticleChat(post: Readonly<Ref<{ slug: string }>>, articleCon
   function isSummaryAtEnd() {
     const messages = summaryMessagesEl.value
     return Boolean(messages && messages.scrollHeight - messages.scrollTop - messages.clientHeight <= 64)
-  }
-
-  async function consumeArticleChatStream(
-    body: ReadableStream<Uint8Array>,
-    handlers: Record<'meta' | 'delta' | 'done' | 'error', (data: unknown) => void>
-  ) {
-    const reader = body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    while (true) {
-      const { done, value } = await reader.read()
-      buffer += decoder.decode(value, { stream: !done })
-      const events = buffer.split(/\r?\n\r?\n/)
-      buffer = events.pop() || ''
-      for (const block of events) {
-        const eventName = block.match(/^event:\s*(.+)$/m)?.[1]?.trim() as keyof typeof handlers | undefined
-        const dataText = block.match(/^data:\s*(.+)$/m)?.[1]
-        if (eventName && dataText && handlers[eventName]) handlers[eventName](JSON.parse(dataText))
-      }
-      if (done) break
-    }
-  }
-
-  async function readStreamHttpError(response: Response) {
-    const payload = await response.json().catch(() => null) as { statusMessage?: string, message?: string, data?: { message?: string } } | null
-    return payload?.data?.message || payload?.statusMessage || payload?.message || '无法建立流式连接'
-  }
-
-  function getArticleChatError(error: unknown) {
-    const candidate = error as { data?: { statusMessage?: string, message?: string, data?: { message?: string } }, statusMessage?: string }
-    return candidate.data?.data?.message || candidate.data?.statusMessage || candidate.data?.message || candidate.statusMessage || '回答生成失败，请稍后重试'
   }
 
   return {

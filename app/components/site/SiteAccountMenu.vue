@@ -8,8 +8,13 @@
       <UButton size="sm" color="neutral" variant="ghost" :loading="signingOut" @click="signOut">退出登录</UButton>
     </template>
     <template v-else>
-      <UButton :to="loginTo" icon="i-lucide-log-in" size="sm" @click="emit('navigate')">登录</UButton>
-      <UButton :to="registerTo" color="neutral" variant="ghost" size="sm" @click="emit('navigate')">注册</UButton>
+      <NuxtLink :to="loginTo" class="mobile-account-link" @click="emit('navigate')">
+        <Icon name="i-lucide-circle-user-round" class="mobile-account-icon" aria-hidden="true" />
+        登录
+      </NuxtLink>
+      <NuxtLink :to="registerTo" class="mobile-register" @click="emit('navigate')">
+        注册<Icon name="i-lucide-chevron-right" aria-hidden="true" />
+      </NuxtLink>
     </template>
   </div>
   <UDropdownMenu v-else :items="items" :content="{ align: 'end' }" :modal="false">
@@ -66,13 +71,15 @@ async function signOut() {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--theme-border);
-  border-radius: 12px;
+  padding: 6px 14px;
+  border-radius: 16px;
+  font-size: 15px;
   background: var(--theme-surface);
 }
-.mobile-account-link { display: flex; min-width: 0; flex: 1; align-items: center; gap: 9px; font-weight: 700; }
+.mobile-account-link { display: flex; min-width: 0; min-height: 44px; flex: 1; align-items: center; gap: 9px; font-weight: 600; letter-spacing: -.01em; }
+.mobile-account-icon { font-size: 26px; color: var(--theme-accent); }
+.mobile-register { display: flex; align-items: center; gap: 4px; min-height: 44px; color: var(--theme-text-soft); font-size: 13.5px; font-weight: 500; }
+.mobile-account a:is(:hover, :focus-visible) { color: var(--theme-accent); }
 .mobile-account-link > span { overflow-wrap: anywhere; }
 .mobile-account-link small { display: block; color: var(--theme-text-muted); font-size: 11px; font-weight: 500; }
 .desktop-account-trigger { --avatar-icon-size: 20px; }

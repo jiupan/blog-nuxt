@@ -13,7 +13,7 @@
       <div v-if="heroPosts.length" class="mobile-hero" data-home-enter="hero">
         <div ref="mobileCarousel" class="mobile-hero-carousel" aria-label="精选文章" @scroll.passive="syncMobileHero">
           <NuxtLink
-            v-for="(item, index) in mobileSlides"
+            v-for="(item, index) in heroPosts"
             :key="`mobile-hero-${item.id}`"
             :to="item.to"
             class="mobile-hero-slide"
@@ -38,11 +38,11 @@
         </div>
         <div v-if="singleHero && heroPosts.length > 1" class="hero-indicators mobile-hero-indicators">
           <button
-            v-for="(item, index) in mobileSlides"
+            v-for="(item, index) in heroPosts"
             :key="item.id"
             type="button"
-            :class="{ 'is-active': item.id === mobileActiveId }"
-            :aria-current="item.id === mobileActiveId ? 'true' : undefined"
+            :class="{ 'is-active': item.id === currentHeroPost?.id }"
+            :aria-current="item.id === currentHeroPost?.id ? 'true' : undefined"
             :aria-label="`切换到第 ${index + 1} 张`"
             @click="goToMobileHero(index)"
           />
@@ -146,6 +146,7 @@
       </div>
 
       <div data-post-list :aria-busy="listPending" data-home-enter="posts">
+        <span class="sr-only" data-list-start tabindex="-1">文章列表，第 {{ currentPage }} 页</span>
         <template v-if="showListSkeleton">
           <div v-if="useArchiveCardStyle" class="home-archive-list home-archive-desktop" role="status" aria-label="正在加载文章">
             <PostCardSkeleton variant="archive" :count="pageSize" />
@@ -176,6 +177,7 @@
                 v-if="useArchiveCardStyle"
                 :post="post.source"
                 :badge="post.memeIcon"
+                :mobile-date="post.date"
                 :latest="isLatest(post.source.isPinned, index)"
                 home-card render-offscreen
               />
@@ -190,7 +192,7 @@
                     <span class="cover-overlay" aria-hidden="true" />
                     <span class="cover-word" aria-hidden="true">{{ post.coverWord }}</span>
                     <span class="cover-icon" :class="{ 'has-meme': Boolean(post.memeIcon) }" aria-hidden="true">
-                      <img v-if="post.memeIcon" :src="post.memeIcon" alt="" loading="lazy" decoding="async">
+                      <PostMemeImage v-if="post.memeIcon" :src="post.memeIcon" />
                       <Icon v-else :name="post.icon" mode="svg" />
                     </span>
                   </template>
@@ -208,7 +210,6 @@
                     <span>{{ post.title }}</span>
                     <span class="read-more-cue" aria-hidden="true">→</span>
                   </NuxtLink></h2>
-                  <p v-if="post.source.summary" class="mobile-abstract">{{ post.source.summary }}</p>
                   <div class="post-tags">
                     <span v-for="tag in post.tags" :key="tag"># {{ tag }}</span>
                     <time>{{ post.date }}</time>
@@ -246,15 +247,14 @@
 import { coverSrcset } from '~/utils/responsive-image'
 import PointerGlow from '~/components/PointerGlow.vue'
 import PostCoverImage from '~/components/PostCoverImage.vue'
+import PostMemeImage from '~/components/PostMemeImage.vue'
 import { defaultSeoDescription } from '~/utils/seo'
 import type { ApiResult } from '~~/types/api'
-import type { HomeHeroPayload, HomeHeroPost, PublicPostListPayload } from '~~/types/dto/post'
+import type { HomeHeroPayload, PublicPostListPayload } from '~~/types/dto/post'
 import type { TaxonomyItem } from '~~/types/dto/taxonomy'
-import { categoryNavigation } from '~/utils/category-navigation'
 import { resolveCategoryIcon } from '~/utils/category-icons'
 import { Pin as PinIcon } from '@lucide/vue'
-import { coverColorText } from '~/utils/cover-color'
-import { homeHeroFallbackCover } from '~~/shared/home-hero'
+import { useHomeHero } from '~/composables/home/useHomeHero'
 
 definePageMeta({ pageTransition: false, layoutTransition: false })
 
@@ -309,30 +309,33 @@ const categories = computed(() => categoryData.value?.data || [])
 const tags = computed(() => tagData.value?.data || [])
 const memeIcons = computed(() => memeData.value?.data.cards || [])
 const heroMemeIcons = computed(() => memeData.value?.data.hero || [])
-const heroMemeOffset = useState('home-hero-meme-offset', () => Math.floor(Math.random() * 10000))
-const activeHeroId = ref<number | null>(null)
-const latest = computed(() => heroPosts.value[0])
-const currentHeroPost = computed(() => heroPosts.value.find(post => post.id === activeHeroId.value) || latest.value)
-const failedHeroCovers = reactive(new Set<string>())
-const transparentPixel = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
-const heroSizes = computed(() => singleHero.value ? '(min-width: 1280px) 920px, 72vw' : '(min-width: 1280px) 840px, 68vw')
-const heroImage = computed(() => heroCover(currentHeroPost.value?.cover))
-
-function heroCover(cover?: string | null) {
-  return cover && !failedHeroCovers.has(cover) ? cover : homeHeroFallbackCover
-}
-
-function markHeroCoverFailed(event: Event) {
-  const cover = (event.currentTarget as HTMLImageElement).getAttribute('src')
-  if (cover && cover !== homeHeroFallbackCover) failedHeroCovers.add(cover)
-}
-const heroTransitionKey = computed(() => currentHeroPost.value?.id || 'hero-empty')
+const {
+  activeHeroId,
+  latest,
+  currentHeroPost,
+  transparentPixel,
+  heroSizes,
+  heroImage,
+  heroCover,
+  markHeroCoverFailed,
+  heroTransitionKey,
+  heroPosts,
+  heroBackdrop,
+  heroTheme,
+  heroThemeStyle,
+  mobileCarousel,
+  cancelHeroChange,
+  setActiveHeroPost,
+  scheduleHeroChange,
+  stepHero,
+  syncMobileHero,
+  goToMobileHero
+} = useHomeHero(heroSelection, heroMemeIcons, singleHero)
 const homeSeoTitle = computed(() => {
   const subtitle = siteSettings.value.site_subtitle?.trim()
   const title = subtitle && subtitle !== '个人博客' ? `${siteName.value} - ${subtitle}` : `${siteName.value}｜AI 编程、Agent 实践与技术笔记`
   return currentPage.value > 1 ? title + ' · 第 ' + currentPage.value + ' 页' : title
 })
-
 
 function memeIconForPost(id: number) {
   if (!memeIcons.value.length) return ''
@@ -375,128 +378,13 @@ const displayPosts = computed(() => {
   })
 })
 
-const heroIconLabels = ['i-lucide-command', 'i-lucide-mail', 'i-lucide-bot', 'i-lucide-newspaper', 'i-lucide-history', 'i-lucide-zap']
-
-const heroPosts = computed(() => {
-  return (heroSelection.value?.data.slides || []).map((post, index) => {
-    return {
-      id: post.id,
-      title: post.title,
-      slug: post.slug,
-      cover: post.cover,
-      color: post.color,
-      isPinned: Boolean(post.isPinned),
-      to: postPath(post.slug),
-      icon: heroIconLabels[index] || 'i-lucide-file-text',
-      memeIcon: heroMemeIcons.value.length ? heroMemeIcons.value[(index + heroMemeOffset.value) % heroMemeIcons.value.length] : ''
-    }
-  })
-})
-// Keep manually curated slides in their configured order.
-const mobileSlides = computed(() => {
-  const slides = heroPosts.value
-  if (heroSelection.value?.data.configured || slides.length < 2 || slides[0]?.id !== posts.value[0]?.id) return slides
-  const start = slides.findIndex((slide, index) => index > 0 && slide.cover)
-  const offset = start === -1 ? 1 : start
-  return [...slides.slice(offset), ...slides.slice(0, offset)]
-})
-const mobileActiveId = computed(() => activeHeroId.value ?? mobileSlides.value[0]?.id)
-const slideColor = computed(() => currentHeroPost.value?.color)
-const heroBackdrop = shallowRef({ image: heroImage.value, color: slideColor.value })
-const heroTheme = computed(() => heroBackdrop.value.color)
-const heroThemeStyle = computed(() => {
-  const color = heroTheme.value
-  if (!color) return undefined
-  const foreground = coverColorText(color)
-  return {
-    '--hero-accent': color,
-    '--hero-accent-text': foreground,
-    '--hero-control-ink': foreground === '#000'
-      ? 'color-mix(in srgb, var(--hero-accent) 56%, #171b24)'
-      : color
-  }
-})
-
-onMounted(() => {
-  watch([heroImage, slideColor], async ([src, color], _, onCleanup) => {
-    if (window.matchMedia('(max-width: 768px)').matches || src === heroBackdrop.value.image) {
-      heroBackdrop.value = { image: src, color }
-      return
-    }
-    let cancelled = false
-    onCleanup(() => { cancelled = true })
-    const image = new Image()
-    image.sizes = heroSizes.value
-    image.srcset = coverSrcset(src) || ''
-    image.src = src
-    try {
-      await image.decode()
-    } catch {
-      if (!cancelled) {
-        if (src === homeHeroFallbackCover) heroBackdrop.value = { image: '', color }
-        else failedHeroCovers.add(src)
-      }
-      return
-    }
-    if (!cancelled) heroBackdrop.value = { image: src, color }
-  })
-})
-
 const { page: headerPage } = useSiteHeaderPage()
 useHead(() => ({
   meta: headerPage.value.path === '/' && !headerPage.value.isScrolled && heroTheme.value
     ? [{ name: 'theme-color', content: heroTheme.value }]
     : []
 }))
-const mobileCarousel = ref<HTMLElement>()
 const failedCoverUrls = reactive(new Set<string>())
-let heroChangeTimer: ReturnType<typeof setTimeout> | null = null
-
-function cancelHeroChange() {
-  if (!heroChangeTimer) return
-  clearTimeout(heroChangeTimer)
-  heroChangeTimer = null
-}
-
-function setActiveHeroPost(post: HomeHeroPost) {
-  cancelHeroChange()
-  activeHeroId.value = post.id
-}
-
-function scheduleHeroChange(post: HomeHeroPost) {
-  cancelHeroChange()
-  if (post.id === currentHeroPost.value?.id) return
-  heroChangeTimer = setTimeout(() => {
-    activeHeroId.value = post.id
-    heroChangeTimer = null
-  }, 30)
-}
-
-function stepHero(offset: number) {
-  const index = heroPosts.value.findIndex(post => post.id === currentHeroPost.value?.id)
-  const count = heroPosts.value.length
-  const next = heroPosts.value[(index + offset + count) % count]
-  if (next) setActiveHeroPost(next)
-}
-
-function syncMobileHero() {
-  const carousel = mobileCarousel.value
-  const first = carousel?.children[0] as HTMLElement | undefined
-  if (!carousel?.clientWidth || !first) return
-  const step = (carousel.children[1] as HTMLElement | undefined)?.offsetLeft
-  const index = step === undefined ? 0 : Math.round(carousel.scrollLeft / (step - first.offsetLeft))
-  const post = mobileSlides.value[index]
-  if (post) setActiveHeroPost(post)
-}
-
-function goToMobileHero(index: number) {
-  const carousel = mobileCarousel.value
-  const first = carousel?.children[0] as HTMLElement | undefined
-  const target = carousel?.children[index] as HTMLElement | undefined
-  if (!carousel || !first || !target) return
-  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
-  carousel.scrollTo({ left: target.offsetLeft - first.offsetLeft, behavior })
-}
 
 const topicTooltip = reactive({
   visible: false,
@@ -1043,7 +931,7 @@ function formatDate(value?: string | Date | null) {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.home-grid-mobile, .mobile-abstract { display: none; }
+.home-grid-mobile { display: none; }
 
 .post-card {
   overflow: hidden;
@@ -1131,12 +1019,6 @@ function formatDate(value?: string | Date | null) {
   background: color-mix(in srgb, var(--theme-surface) 64%, transparent);
   backdrop-filter: blur(22px) saturate(130%);
   -webkit-backdrop-filter: blur(22px) saturate(130%);
-}
-
-.cover-icon.has-meme img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
 }
 
 .post-card:hover .cover-icon,
@@ -1276,166 +1158,6 @@ function formatDate(value?: string | Date | null) {
 .has-single-hero .sidebar :deep(.author-signature) { margin-top: 8px; font-size: 20px; }
 .has-single-hero .sidebar :deep(.author-links) { margin-top: 12px; }
 
-.profile-card,
-.tag-cloud,
-.site-stats {
-  border: 1px solid var(--theme-border-soft);
-  border-radius: 8px;
-  background: var(--theme-surface);
-  box-shadow: 0 14px 34px rgb(42 59 91 / 7%);
-}
-
-.profile-card {
-  overflow: hidden;
-  padding: 24px 22px 20px;
-  background: linear-gradient(160deg, #5d6bf8, #4158f2);
-  color: white;
-}
-
-.profile-avatar {
-  display: grid;
-  width: 98px;
-  height: 98px;
-  margin: 0 auto 28px;
-  place-items: center;
-  border: 7px solid white;
-  border-radius: 999px;
-  background: #f34d43;
-  box-shadow: 0 16px 28px rgb(0 0 0 / 18%);
-  font-size: 58px;
-  font-weight: 900;
-}
-
-.profile-avatar :deep(svg),
-.profile-avatar :deep(span) {
-  width: 50px;
-  height: 50px;
-}
-
-.profile-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.profile-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.profile-name {
-  font-size: 18px;
-  font-weight: 900;
-}
-
-.profile-desc {
-  font-size: 13px;
-  font-weight: 700;
-  opacity: 0.78;
-}
-
-.profile-socials {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 0 0 auto;
-}
-
-.social-icon {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-surface) 16%, transparent);
-  color: white;
-  font-size: 18px;
-  transition: background 0.2s ease;
-}
-
-.social-icon:hover {
-  background: color-mix(in srgb, var(--theme-surface) 28%, transparent);
-}
-
-.social-icon :deep(svg),
-.social-icon :deep(span) {
-  width: 18px;
-  height: 18px;
-}
-
-.wechat-card,
-.tool-card {
-  display: grid;
-  min-height: 96px;
-  align-content: center;
-  border-radius: 8px;
-  padding: 18px 24px;
-  color: white;
-}
-
-.wechat-card {
-  background: linear-gradient(135deg, #99d451, #70bd39);
-}
-
-.tool-card {
-  background: linear-gradient(135deg, #ef5e4d, #d94734);
-}
-
-.wechat-card strong,
-.tool-card strong {
-  font-size: 26px;
-  font-weight: 900;
-}
-
-.wechat-card span,
-.tool-card span {
-  font-size: 13px;
-  font-weight: 800;
-}
-
-.tag-cloud {
-  padding: 22px;
-}
-
-.tag-cloud h3 {
-  margin: 0 0 14px;
-  font-size: 18px;
-}
-
-.tag-cloud div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-}
-
-.tag-cloud a {
-  color: #8e949f;
-  font-weight: 700;
-}
-
-.tag-cloud .all-tags {
-  display: block;
-  margin-top: 22px;
-  padding: 11px 16px;
-  border: 1px solid var(--theme-border-soft);
-  border-radius: 999px;
-  text-align: center;
-  color: #555b66;
-}
-
-.site-stats {
-  padding: 20px 22px;
-}
-
-.site-stats p {
-  display: flex;
-  justify-content: space-between;
-  margin: 10px 0;
-  color: #444b55;
-}
-
 .empty-card {
   border: 1px solid var(--theme-border-soft);
   border-radius: 8px;
@@ -1491,6 +1213,8 @@ function formatDate(value?: string | Date | null) {
   .sidebar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .sidebar.public-sidebar { margin-top: 20px; }
 
   .content-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -1617,8 +1341,7 @@ function formatDate(value?: string | Date | null) {
     min-height: 260px;
   }
 
-  .hero-list,
-  .sidebar {
+  .hero-list {
     grid-template-columns: 1fr;
   }
 
@@ -1628,10 +1351,6 @@ function formatDate(value?: string | Date | null) {
 
   .home-archive-desktop { display: none; }
   .home-grid-mobile { display: grid; }
-
-  .sidebar {
-    display: none;
-  }
 
   .topic-tooltip {
     display: none;
@@ -1643,20 +1362,7 @@ function formatDate(value?: string | Date | null) {
     bottom: 22px;
   }
 
-  .topic-tabs {
-    padding-right: 26px;
-    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
-  }
-  .mobile-abstract {
-    display: -webkit-box;
-    margin-top: 8px;
-    overflow: hidden;
-    font-size: 14px;
-    line-height: 1.6;
-    color: var(--theme-text-muted);
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
+  .home-archive-list { gap: 12px; }
   .cover-word { display: none; }
   .cover-icon { right: 12px; bottom: 12px; width: 42px; height: 42px; border-radius: 12px; border-width: 3px; }
   .cover-icon :deep(svg), .cover-icon :deep(span) { width: 24px; height: 24px; }

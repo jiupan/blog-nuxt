@@ -69,13 +69,24 @@ const useStandardHeader = computed(() => forceStandardHeader || isAboutHeader.va
 const useCompactFooter = computed(() => compactFooter || aboutLayoutActive.value)
 const useViewportFit = computed(() => viewportFit || aboutLayoutActive.value)
 
+// A native dialog can mark its autofocus target as focus-visible even after a tap.
+// Track the input that opened it, including events inside teleported dialogs.
+function updateInputMode(event: PointerEvent | KeyboardEvent) {
+  document.documentElement.toggleAttribute('data-touch-input', 'pointerType' in event && event.pointerType === 'touch')
+}
+
 onMounted(() => {
   navigation.syncHeaderState()
   window.addEventListener('scroll', navigation.syncHeaderState, { passive: true })
+  window.addEventListener('pointerdown', updateInputMode, true)
+  window.addEventListener('keydown', updateInputMode, true)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', navigation.syncHeaderState)
+  window.removeEventListener('pointerdown', updateInputMode, true)
+  window.removeEventListener('keydown', updateInputMode, true)
+  document.documentElement.removeAttribute('data-touch-input')
 })
 </script>
 

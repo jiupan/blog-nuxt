@@ -1,10 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { notFound } from '~~/server/utils/api-error'
 import { prisma } from '~~/server/utils/prisma'
-import type { z } from 'zod'
-import type { saveResumeSchema } from './resume.schema'
-
-type SaveResumeInput = z.infer<typeof saveResumeSchema>
+import type { SaveResumeInput } from './resume.schema'
 
 const summarySelect = {
   id: true,

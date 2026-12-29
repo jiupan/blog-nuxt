@@ -545,6 +545,16 @@ import { parseFooterBottomLinks } from '~/utils/footer-links'
 import type { AdminSettingsPayload } from '~~/types/dto/settings'
 import { defaultHeaderShortcuts, readHeaderShortcuts, validateHeaderShortcuts } from '~~/shared/header-shortcuts'
 import { parseHomeHeroSelection } from '~~/shared/home-hero'
+import {
+  type SettingsForm,
+  homeHeroLayoutOptions,
+  settingTabs,
+  siteSettingKeys,
+  type SettingTab,
+  settingIcons,
+  settingDescriptions
+} from '~/utils/admin/settings-tabs'
+import { useFooterActions } from '~/composables/admin/useFooterActions'
 
 definePageMeta({
   layout: 'admin',
@@ -556,115 +566,6 @@ definePageMeta({
   ]
 })
 
-type SettingsForm = {
-  site_title: string
-  site_subtitle: string
-  site_brand: string
-  site_logo: string
-  site_favicon: string
-  hero_meme_group: string
-  home_hero_layout: string
-  home_hero_posts: string
-  home_post_card_style: string
-  header_shortcuts: string
-  seo_noindex: string
-  seo_keywords: string
-  seo_description: string
-  footer_copyright: string
-  footer_icp: string
-  footer_bottom_links: string
-  footer_actions: string
-  footer_reading_enabled: string
-  footer_featured_post_id: string
-}
-
-type FooterActionItem = {
-  id: number
-  label: string
-  to: string
-  icon: string
-  image: string
-  targetBlank: boolean
-}
-
-const homeHeroLayoutOptions = [
-  { label: '全宽', value: 'full' },
-  { label: '单边（右侧显示侧栏）', value: 'single' }
-]
-
-const settingTabs = [
-  { label: '站点信息', value: 'basic', area: 'site', keys: ['site_title', 'site_subtitle', 'site_brand', 'site_logo', 'site_favicon'] },
-  { label: '首页展示', value: 'home', area: 'site', keys: ['home_hero_layout', 'home_hero_posts', 'hero_meme_group', 'home_post_card_style'] },
-  { label: '顶部快捷入口', value: 'headerShortcuts', area: 'site', keys: ['header_shortcuts'] },
-  { label: '搜索与收录', value: 'seo', area: 'site', keys: ['seo_noindex', 'seo_keywords', 'seo_description'] },
-  { label: '版权与备案', value: 'footer', area: 'footer', keys: ['footer_copyright', 'footer_icp', 'footer_bottom_links'] },
-  { label: '图标入口', value: 'footerActions', area: 'footer', keys: ['footer_actions'] },
-  { label: '继续阅读', value: 'footerReading', area: 'footer', keys: ['footer_reading_enabled', 'footer_featured_post_id'] }
-] as const satisfies readonly { label: string; value: string; area: string; keys: readonly (keyof SettingsForm)[] }[]
-
-const siteSettingKeys: (keyof SettingsForm)[] = settingTabs.flatMap(tab => [...tab.keys] as (keyof SettingsForm)[])
-
-const defaultFooterActions =
-  '[{"label":"归档","to":"/archive","icon":"i-lucide-archive"},{"label":"我的","to":"/about","icon":"i-lucide-user-round"},{"label":"书签","to":"/link","icon":"i-lucide-link"}]'
-
-const footerActionIconOptions = [
-  { label: 'QQ', name: 'i-simple-icons-qq' },
-  { label: '微信', name: 'i-simple-icons-wechat' },
-  { label: '新浪微博', name: 'i-simple-icons-sinaweibo' },
-  { label: 'GitHub', name: 'i-simple-icons-github' },
-  { label: 'Gitee', name: 'i-simple-icons-gitee' },
-  { label: '哔哩哔哩', name: 'i-simple-icons-bilibili' },
-  { label: '知乎', name: 'i-simple-icons-zhihu' },
-  { label: '掘金', name: 'i-simple-icons-juejin' },
-  { label: 'CSDN', name: 'i-simple-icons-csdn' },
-  { label: 'QQ 空间', name: 'i-simple-icons-qzone' },
-  { label: '小红书', name: 'i-simple-icons-xiaohongshu' },
-  { label: '豆瓣', name: 'i-simple-icons-douban' },
-  { label: '快手', name: 'i-simple-icons-kuaishou' },
-  { label: 'DeepSeek', name: 'i-simple-icons-deepseek' },
-  { label: '支付宝', name: 'i-simple-icons-alipay' },
-  { label: '淘宝', name: 'i-simple-icons-taobao' },
-  { label: '阿里巴巴', name: 'i-simple-icons-alibabadotcom' },
-  { label: '美团', name: 'i-simple-icons-meituan' },
-  { label: '百度', name: 'i-simple-icons-baidu' },
-  { label: '字节跳动', name: 'i-simple-icons-bytedance' },
-  { label: '阿里云', name: 'i-simple-icons-alibabacloud' },
-  { label: '搜狗', name: 'i-simple-icons-sogou' },
-  { label: '华为', name: 'i-simple-icons-huawei' },
-  { label: '小米', name: 'i-simple-icons-xiaomi' },
-  { label: 'OPPO', name: 'i-simple-icons-oppo' },
-  { label: 'vivo', name: 'i-simple-icons-vivo' },
-  { label: '一加', name: 'i-simple-icons-oneplus' },
-  { label: '大疆', name: 'i-simple-icons-dji' },
-  { label: '联想', name: 'i-simple-icons-lenovo' },
-  { label: '携程 Trip.com', name: 'i-simple-icons-tripdotcom' },
-  { label: 'Telegram', name: 'i-simple-icons-telegram' },
-  { label: 'X', name: 'i-simple-icons-x' },
-  { label: 'Facebook', name: 'i-simple-icons-facebook' },
-  { label: 'Instagram', name: 'i-simple-icons-instagram' },
-  { label: 'YouTube', name: 'i-simple-icons-youtube' },
-  { label: 'TikTok', name: 'i-simple-icons-tiktok' },
-  { label: 'Discord', name: 'i-simple-icons-discord' },
-  { label: 'LinkedIn', name: 'i-simple-icons-linkedin' },
-  { label: 'Gmail', name: 'i-simple-icons-gmail' },
-  { label: 'RSS', name: 'i-simple-icons-rss' },
-  { label: '网易云音乐', name: 'i-simple-icons-neteasecloudmusic' },
-  { label: 'Spotify', name: 'i-simple-icons-spotify' },
-  { label: 'Steam', name: 'i-simple-icons-steam' },
-  { label: 'WordPress', name: 'i-simple-icons-wordpress' },
-  { label: 'Blogger', name: 'i-simple-icons-blogger' },
-  { label: 'Medium', name: 'i-simple-icons-medium' },
-  { label: 'DEV', name: 'i-simple-icons-devdotto' },
-  { label: 'Stack Overflow', name: 'i-simple-icons-stackoverflow' },
-  { label: 'GitLab', name: 'i-simple-icons-gitlab' },
-  { label: 'npm', name: 'i-simple-icons-npm' },
-  { label: 'Docker', name: 'i-simple-icons-docker' },
-  { label: 'Linktree', name: 'i-simple-icons-linktree' }
-]
-
-const collapsedFooterIconCount = 12
-
-type SettingTab = typeof settingTabs[number]['value']
 const route = useRoute()
 const router = useRouter()
 const selectedTab = computed(() => settingTabs.find(tab => tab.value === route.query.tab) ?? settingTabs[0])
@@ -676,10 +577,21 @@ const footerLinks = ref<Array<{ id: number; label: string; to: string }>>([])
 let nextFooterLinkId = 0
 const savedFields = ref<SettingsForm>()
 const headerShortcutItems = ref(readHeaderShortcuts())
-const footerActionItems = ref<FooterActionItem[]>([])
-const expandedFooterIconItems = ref(new Set<number>())
-const uploadingFooterActionId = ref<number | null>(null)
-const footerImageUploadErrorId = ref<number | null>(null)
+const {
+  footerActionIconOptions,
+  collapsedFooterIconCount,
+  footerActionItems,
+  expandedFooterIconItems,
+  uploadingFooterActionId,
+  footerImageUploadErrorId,
+  parseFooterActionItems,
+  moveFooterAction,
+  addFooterAction,
+  visibleFooterActionIcons,
+  toggleFooterIconGrid,
+  uploadFooterActionImage,
+  removeFooterAction
+} = useFooterActions()
 const saving = ref(false)
 const saveError = ref('')
 const uploading = ref<string | null>(null)
@@ -758,24 +670,6 @@ const changedTabs = computed(() => {
 })
 const uploadingControls = computed(() => !!uploading.value || uploadingFooterActionId.value !== null)
 const toast = useToast()
-const settingIcons: Record<string, string> = {
-  basic: 'i-lucide-sliders-horizontal',
-  home: 'i-lucide-house',
-  headerShortcuts: 'i-lucide-panel-top',
-  seo: 'i-lucide-search',
-  footer: 'i-lucide-panel-bottom',
-  footerActions: 'i-lucide-grid-2x2',
-  footerReading: 'i-lucide-book-open'
-}
-const settingDescriptions: Record<string, string> = {
-  basic: '管理站点名称、顶部品牌、Logo 与浏览器标签页图标。',
-  home: '管理首页文章卡片样式和轮播文章图标。',
-  headerShortcuts: '设置顶栏图标的显示、顺序和悬浮提示。',
-  seo: '编辑搜索摘要和站点收录规则。',
-  footer: '管理页脚最下方的版权、备案号和辅助链接。',
-  footerActions: '管理页脚品牌区的图标入口。',
-  footerReading: '设置页脚的文章推荐。'
-}
 const currentSettingLabel = computed(() => selectedTab.value.label)
 
 function currentFields(): SettingsForm | undefined {
@@ -873,82 +767,6 @@ function toggleHomePostCardStyle(event: Event) {
   form.value.home_post_card_style = input.checked ? 'archive' : 'grid'
 }
 
-function parseFooterActionItems(value: string): FooterActionItem[] {
-  try {
-    const parsed = JSON.parse(value || '[]')
-    if (!Array.isArray(parsed)) return parseFooterActionItems(defaultFooterActions)
-    const items = parsed
-      .map((item, index) => ({
-        id: Date.now() + index,
-        label: String(item?.label || '').trim(),
-        to: String(item?.to || '').trim(),
-        icon: String(item?.icon || 'i-simple-icons-linktree').trim() || 'i-simple-icons-linktree',
-        image: String(item?.image || '').trim(),
-        targetBlank: item?.targetBlank === true
-      }))
-      .filter((item) => item.label)
-    return items
-  } catch {
-    return parseFooterActionItems(defaultFooterActions)
-  }
-}
-
-function moveFooterAction(index: number, direction: -1 | 1) {
-  footerActionItems.value = moveArrayItem(footerActionItems.value, index, index + direction)
-}
-
-function addFooterAction() {
-  footerActionItems.value.push({
-    id: Date.now(),
-    label: '新入口',
-    to: '',
-    icon: 'i-simple-icons-linktree',
-    image: '',
-    targetBlank: false
-  })
-}
-
-function visibleFooterActionIcons(itemId: number) {
-  return expandedFooterIconItems.value.has(itemId)
-    ? footerActionIconOptions
-    : footerActionIconOptions.slice(0, collapsedFooterIconCount)
-}
-
-function toggleFooterIconGrid(itemId: number) {
-  const next = new Set(expandedFooterIconItems.value)
-  if (next.has(itemId)) next.delete(itemId)
-  else next.add(itemId)
-  expandedFooterIconItems.value = next
-}
-
-async function uploadFooterActionImage(event: Event, item: FooterActionItem) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-
-  uploadingFooterActionId.value = item.id
-  footerImageUploadErrorId.value = null
-  try {
-    const body = new FormData()
-    body.append('file', file)
-    const result = await $fetch<{ data: { url: string } }>('/api/admin/upload', {
-      method: 'POST',
-      body
-    })
-    item.image = result.data.url
-  } catch {
-    footerImageUploadErrorId.value = item.id
-  } finally {
-    uploadingFooterActionId.value = null
-    input.value = ''
-  }
-}
-
-function removeFooterAction(index: number) {
-  if (footerActionItems.value.length <= 1) return
-  footerActionItems.value.splice(index, 1)
-}
-
 async function uploadFile(event: Event, field: 'site_logo' | 'site_favicon') {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -997,58 +815,6 @@ async function uploadFile(event: Event, field: 'site_logo' | 'site_favicon') {
 .settings-admin-panel {
   min-height: calc(100vh - 6.5rem);
   background: #ffffff;
-}
-
-.settings-tabs {
-  display: flex;
-  min-height: 3.25rem;
-  align-items: center;
-  gap: 0.35rem;
-  overflow-x: auto;
-  border-bottom: 1px solid #eef2f7;
-  background: rgba(248, 250, 252, 0.72);
-  padding: 0 0.75rem;
-  scrollbar-width: thin;
-}
-
-.settings-tab {
-  position: relative;
-  min-width: 7.5rem;
-  min-height: 2.15rem;
-  border: 0;
-  border-radius: 0.6rem;
-  background: transparent;
-  color: #64748b;
-  cursor: pointer;
-  font-size: 0.88rem;
-  font-weight: 550;
-  outline: none;
-  transition:
-    background-color 160ms ease,
-    box-shadow 160ms ease,
-    color 160ms ease;
-}
-
-.settings-tab:hover {
-  background: rgba(255, 255, 255, 0.86);
-  color: #6554c0;
-}
-
-.settings-tab.is-active {
-  background: #ffffff;
-  color: #6554c0;
-  box-shadow: none;
-}
-
-.settings-tab.is-active::after {
-  position: absolute;
-  right: 1rem;
-  bottom: -0.57rem;
-  left: 1rem;
-  height: 2px;
-  border-radius: 999px;
-  background: #6554c0;
-  content: '';
 }
 
 .settings-admin-panel :deep(.admin-panel-header) {
@@ -1340,22 +1106,11 @@ async function uploadFile(event: Event, field: 'site_logo' | 'site_favicon') {
   color: #6554c0;
 }
 
-.settings-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
 @media (max-width: 640px) {
   .settings-row-head,
   .settings-upload {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .settings-header-actions {
-    width: 100%;
-    justify-content: space-between;
   }
 
   .footer-action-item-main {
@@ -1476,13 +1231,6 @@ async function uploadFile(event: Event, field: 'site_logo' | 'site_favicon') {
   margin-top: 12px;
   color: #956b2c;
   font-size: 11px;
-}
-.footer-actions-head {
-  background: #fff;
-}
-.footer-action-card {
-  box-shadow: none;
-  border-radius: 8px;
 }
 @media (max-width: 767px) {
   .settings-section-head,

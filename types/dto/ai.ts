@@ -1,3 +1,5 @@
+import type { PostRelationItem } from './post'
+
 export type SummaryPost = {
   id: number
   title: string
@@ -10,13 +12,7 @@ export type SummaryResult = {
   questions: string[]
 }
 
-export type RecommendResultItem = {
-  relatedPostId: number
-  title: string
-  slug: string
-  type: string
-  reason: string
-}
+export type RecommendResultItem = Omit<PostRelationItem, 'source'>
 
 export type WritingAssistantResult = {
   summary: string
@@ -41,48 +37,81 @@ export type SemanticSearchResult = {
   score: number
 }
 
-export type AskResult = {
-  answer: string
-  citations: Array<{
-    postId: number
-    title: string
-    slug: string
-    headingPath?: string | null
-    excerpt: string
-  }>
-  relatedPosts: Array<{
-    id: number
-    title: string
-    slug: string
-    summary?: string | null
-  }>
+export type BlogAskCitation = {
+  referenceId?: number
+  chunkId?: number
+  sourceType: 'POST' | 'FILE'
+  postId?: number
+  knowledgeFileId?: number
+  title: string
+  slug: string
+  headingPath?: string | null
+  excerpt: string
+  pageNumber?: number | null
 }
+
+export type BlogAskRelatedPost = {
+  id: number
+  title: string
+  slug: string
+  summary?: string | null
+}
+
+export type BlogAskResult = {
+  answer: string
+  citations: BlogAskCitation[]
+  relatedPosts: BlogAskRelatedPost[]
+}
+
+export type AskResult = BlogAskResult
 
 export type LinkCheckStatus = 'OK' | 'REDIRECT' | 'BROKEN' | 'TIMEOUT' | 'BLOCKED' | 'UNKNOWN'
 
+export type ExtractedExternalLink = {
+  url: string
+  text?: string
+  line: number
+}
+
+export type LinkCheckItem = ExtractedExternalLink & {
+  status: LinkCheckStatus
+  statusCode?: number
+  finalUrl?: string
+  error?: string
+  checkedAt: string
+}
+
+export type LinkCheckSummary = {
+  total: number
+  ok: number
+  redirect: number
+  broken: number
+  timeout: number
+  blocked: number
+  unknown: number
+}
+
 export type LinkCheckResult = {
-  summary: {
-    total: number
-    ok: number
-    redirect: number
-    broken: number
-    timeout: number
-    blocked: number
-    unknown: number
-  }
-  items: Array<{
-    url: string
-    text?: string
-    line: number
-    status: LinkCheckStatus
-    statusCode?: number
-    finalUrl?: string
-    error?: string
-    checkedAt: string
-  }>
+  summary: LinkCheckSummary
+  items: LinkCheckItem[]
 }
 
 export type DraftPriority = 'READY_TO_POLISH' | 'NEEDS_METADATA' | 'NEEDS_STRUCTURE' | 'EARLY_IDEA'
+
+export type DraftOrganizerItem = {
+  id: number
+  title: string
+  slug: string
+  updatedAt: string
+  createdAt: string
+  wordCount: number
+  completionScore: number
+  priority: DraftPriority
+  missing: string[]
+  suggestions: string[]
+  category?: string | null
+  tags: string[]
+}
 
 export type DraftOrganizerResult = {
   summary: {
@@ -92,20 +121,14 @@ export type DraftOrganizerResult = {
     needsStructure: number
     earlyIdea: number
   }
-  items: Array<{
-    id: number
-    title: string
-    slug: string
-    updatedAt: string
-    createdAt: string
-    wordCount: number
-    completionScore: number
-    priority: DraftPriority
-    missing: string[]
-    suggestions: string[]
-    category?: string | null
-    tags: string[]
-  }>
+  items: DraftOrganizerItem[]
+}
+
+type InsightPostSummary = {
+  id: number
+  title: string
+  slug: string
+  viewCount: number
 }
 
 export type SiteInsightsResult = {
@@ -128,18 +151,8 @@ export type SiteInsightsResult = {
     name: string
     count: number
   }>
-  popularPosts: Array<{
-    id: number
-    title: string
-    slug: string
-    viewCount: number
-  }>
-  lowViewPosts: Array<{
-    id: number
-    title: string
-    slug: string
-    viewCount: number
-  }>
+  popularPosts: InsightPostSummary[]
+  lowViewPosts: InsightPostSummary[]
   publishingTrend: Array<{
     label: string
     count: number

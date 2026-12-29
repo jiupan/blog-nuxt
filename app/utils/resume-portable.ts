@@ -1,66 +1,58 @@
 import { z } from 'zod'
 import type { ResumeDocument, ResumeSectionItem } from '../types/resume'
 import { createResumeId } from './resume-defaults'
-import { resumeSectionPresentationSchema } from './resume-section-layout'
+import {
+  RESUME_MAX_ITEMS,
+  RESUME_MAX_SECTIONS,
+  resumeBasicSchema,
+  resumeItemSchema,
+  resumeLayoutSchema,
+  resumeSectionSchema,
+  resumeTitleSchema
+} from '../../shared/resume'
 
 export const PORTABLE_RESUME_FORMAT = 'blog-nuxt-resume'
 export const PORTABLE_RESUME_VERSION = 1
 export const PORTABLE_RESUME_MAX_BYTES = 2 * 1024 * 1024
 
-const optionalText = (maximum: number) => z.string().max(maximum).optional().default('')
-
+// 旧导入文件允许省略文本和 ID，头像由当前简历提供。
+const basic = resumeBasicSchema.shape
 const portableBasicSchema = z.object({
-  name: optionalText(100),
-  birth: optionalText(50),
-  gender: optionalText(30),
-  politicalStatus: optionalText(50),
-  hometown: optionalText(100),
-  phone: optionalText(50),
-  email: optionalText(200)
+  name: basic.name.default(''),
+  birth: basic.birth.default(''),
+  gender: basic.gender.default(''),
+  politicalStatus: basic.politicalStatus.default(''),
+  hometown: basic.hometown.default(''),
+  phone: basic.phone.default(''),
+  email: basic.email.default('')
 })
 
-const portableSectionItemSchema = z.object({
-  id: z.string().min(1).max(100).optional(),
-  range: optionalText(100),
-  heading: optionalText(300),
-  badge: optionalText(100),
-  direction: optionalText(500),
-  secondary: optionalText(500),
-  tag: optionalText(200),
-  projectRole: optionalText(200),
-  intro: optionalText(5000),
-  stack: optionalText(3000),
-  bullets: optionalText(15000)
+const item = resumeItemSchema.shape
+const portableSectionItemSchema = resumeItemSchema.extend({
+  id: item.id.optional(),
+  range: item.range.default(''),
+  heading: item.heading.default(''),
+  secondary: item.secondary.default(''),
+  tag: item.tag.default(''),
+  intro: item.intro.default(''),
+  stack: item.stack.default(''),
+  bullets: item.bullets.default('')
 })
 
-const portableSectionSchema = z.object({
-  id: z.string().min(1).max(100).optional(),
-  title: z.string().trim().min(1, '栏目名称不能为空').max(100),
-  type: z.enum(['education', 'skills', 'project', 'experience', 'research', 'campus']),
-  items: z.array(portableSectionItemSchema).max(30).optional().default([]),
-  sharedStack: z.string().max(100_000).optional(),
-  presentation: resumeSectionPresentationSchema.optional()
+const portableSectionSchema = resumeSectionSchema.extend({
+  id: resumeSectionSchema.shape.id.optional(),
+  items: z.array(portableSectionItemSchema).max(RESUME_MAX_ITEMS).optional().default([])
 })
 
 const portableResumeSchema = z.object({
   format: z.literal(PORTABLE_RESUME_FORMAT),
   version: z.literal(PORTABLE_RESUME_VERSION),
-  title: z.string().trim().min(1, '简历名称不能为空').max(150),
+  title: resumeTitleSchema,
   content: z.object({
     basic: portableBasicSchema,
-    sections: z.array(portableSectionSchema).max(30)
+    sections: z.array(portableSectionSchema).max(RESUME_MAX_SECTIONS)
   }),
-  layout: z.object({
-    template: z.enum(['classic', 'modern']).optional().default('classic'),
-    sectionGap: z.number().min(0).max(12),
-    lineHeight: z.number().min(1).max(2.2),
-    pageMargin: z.number().min(3).max(24),
-    verticalMargin: z.number().min(3).max(24).optional(),
-    fontSize: z.number().min(7).max(16)
-  }).transform(layout => ({
-    ...layout,
-    verticalMargin: layout.verticalMargin ?? layout.pageMargin
-  }))
+  layout: resumeLayoutSchema
 })
 
 export type PortableResumeFile = z.infer<typeof portableResumeSchema>

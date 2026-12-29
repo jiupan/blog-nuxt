@@ -1,28 +1,21 @@
-import { prisma } from '~~/server/utils/prisma'
-import { badRequest } from '~~/server/utils/api-error'
-
-export const relationTypes = ['PREREQUISITE', 'EXTENSION', 'SAME_TOPIC', 'PRACTICE', 'BACKGROUND'] as const
-export const relationSources = ['AI', 'MANUAL'] as const
-
-export type RelationType = typeof relationTypes[number]
-export type RelationSource = typeof relationSources[number]
+import { buildPublishedPostWhere } from '../posts/post-visibility'
+import { prisma } from '../../utils/prisma'
+import { badRequest } from '../../utils/api-error'
+import type { PostRelationSource, PostRelationType } from '~~/shared/post-relations'
 
 export type SavePostRelationItem = {
   relatedPostId: number
-  type: RelationType
+  type: PostRelationType
   reason?: string | null
   sort: number
-  source?: RelationSource
+  source?: PostRelationSource
 }
 
 export async function getPostRelations(postId: number) {
   const relations = await prisma.postRelation.findMany({
     where: {
       postId,
-      relatedPost: {
-        status: 'PUBLISHED',
-        publishedAt: { lte: new Date() }
-      }
+      relatedPost: buildPublishedPostWhere()
     },
     include: {
       relatedPost: {
@@ -87,11 +80,7 @@ export async function savePostRelations(postId: number, items: SavePostRelationI
 
   if (normalized.length) {
     const publishedCount = await prisma.post.count({
-      where: {
-        id: { in: normalized.map((item) => item.relatedPostId) },
-        status: 'PUBLISHED',
-        publishedAt: { lte: new Date() }
-      }
+      where: buildPublishedPostWhere({ id: { in: normalized.map((item) => item.relatedPostId) } })
     })
 
     if (publishedCount !== normalized.length) {

@@ -17,10 +17,27 @@ function pageContent() {
 afterEach(() => {
   vi.restoreAllMocks()
   history.replaceState(null, '')
+  document.documentElement.removeAttribute('data-touch-input')
   document.body.replaceChildren()
 })
 
 describe('route scroll handoff', () => {
+  it.each([true, false])('only transfers visible focus from keyboard navigation (touch = %s)', async (touch) => {
+    const router = setupRouter()
+    const button = document.body.appendChild(document.createElement('button'))
+    button.focus()
+    vi.spyOn(button, 'matches').mockImplementation(selector => selector === ':focus-visible')
+    document.documentElement.toggleAttribute('data-touch-input', touch)
+    router.beforeEach(to => rememberLeavingPage(router, to))
+    await router.push('/archive')
+    const content = pageContent()
+    const heading = content.appendChild(document.createElement('h1'))
+    commitRouteContent(router, '/archive', content)
+    navigateScroll(router, router.currentRoute.value, null)
+    expect(heading.hasAttribute('data-route-focus')).toBe(!touch)
+    expect(document.activeElement).toBe(touch ? button : heading)
+  })
+
   it.each(['position', 'hash'])('skips section animation when restoring %s', async (reason) => {
     const router = setupRouter()
     const content = pageContent()

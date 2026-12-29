@@ -1,15 +1,16 @@
+import { useCommentDrafts } from './comments/useCommentDrafts'
+import { useCommentReplies } from './comments/useCommentReplies'
 import { computed, inject, onMounted, provide, ref, toValue, watch, type InjectionKey, type MaybeRefOrGetter, type Ref } from 'vue'
 import type {
   CommentSessionPayload,
   PublicCommentListPayload,
-  PublicCommentRepliesPayload,
   PublicCommentReply,
   PublicCommentThread,
   SubmitCommentPayload
 } from '~~/types/dto/comment'
 import type { AccountSnapshot } from '~~/types/dto/user'
 import { getApiErrorCode, getApiErrorMessage, getApiErrorStatus } from '../utils/api-error'
-import { COMMENT_BODY_MAX_LENGTH, countCommentCodePoints } from '../utils/comment'
+import { COMMENT_BODY_MAX_LENGTH, countCommentCodePoints } from '../../shared/comment'
 
 export type CommentSort = 'newest' | 'oldest'
 
@@ -22,7 +23,7 @@ export type CommentSort = 'newest' | 'oldest'
 export type CommentIdentityChoice = 'account' | 'guest-named' | 'guest-anonymous'
 
 /** 当前打开的回复框指向的那条评论。 */
-export type CommentReplyTarget = {
+export type CommentReplyFormTarget = {
   /** 被回复评论所属的讨论。 */
   threadRootId: number
   /** 被回复的那条评论。 */
@@ -88,12 +89,12 @@ export type PostCommentsContext = {
   account: Ref<CommentSessionPayload['account']>
   guestName: Ref<string>
   identityChoice: Ref<CommentIdentityChoice>
-  replyTarget: Ref<CommentReplyTarget | null>
+  replyTarget: Ref<CommentReplyFormTarget | null>
   expandedReplies: Ref<Record<number, CommentExpandedReplies>>
   reload: () => Promise<void>
   loadMore: () => Promise<void>
   setSort: (sort: CommentSort) => Promise<void>
-  toggleReply: (target: CommentReplyTarget | null) => void
+  toggleReply: (target: CommentReplyFormTarget | null) => void
   expandReplies: (thread: PublicCommentThread) => Promise<void>
   loadMoreReplies: (thread: PublicCommentThread) => Promise<void>
   submit: (input: SubmitCommentInput) => Promise<SubmitCommentResult>
@@ -155,8 +156,9 @@ export function createPostCommentsContext(options: {
   const account = ref<CommentSessionPayload['account']>(null)
   const guestName = ref('')
   const identityChoice = ref<CommentIdentityChoice>('guest-anonymous')
-  const replyTarget = ref<CommentReplyTarget | null>(null)
-  const expandedReplies = ref<Record<number, CommentExpandedReplies>>({})
+  const replyTarget = ref<CommentReplyFormTarget | null>(null)
+  const { expandedReplies, expandReplies, loadMoreReplies } = useCommentReplies(options.postSlug)
+  const { readDraft, writeDraft, clearDraft } = useCommentDrafts(options.postId)
   const guestSessionLoaded = ref(false)
   let guestSessionRequest: Promise<void> | null = null
   let listRequestVersion = 0
@@ -254,7 +256,7 @@ export function createPostCommentsContext(options: {
     await reload()
   }
 
-  function toggleReply(target: CommentReplyTarget | null) {
+  function toggleReply(target: CommentReplyFormTarget | null) {
     replyTarget.value = target
   }
 
@@ -264,65 +266,6 @@ export function createPostCommentsContext(options: {
    * 游标由服务端给在预览最后一条之后，展开时原样传回去，
    * 客户端不自己拼游标，也不会把预览里的两条重复一遍。
    */
-  async function expandReplies(thread: PublicCommentThread) {
-    // 加载失败允许重试，其余情况不重复拉。
-    if (expandedReplies.value[thread.id] && !expandedReplies.value[thread.id]!.failed) return
-    if (!thread.repliesCursor) return
-
-    expandedReplies.value = {
-      ...expandedReplies.value,
-      [thread.id]: { items: [], nextCursor: null, loading: true, failed: false }
-    }
-
-    try {
-      const data = await fetchReplies(thread.id, thread.repliesCursor)
-      expandedReplies.value = {
-        ...expandedReplies.value,
-        [thread.id]: { items: data.items, nextCursor: data.nextCursor, loading: false, failed: false }
-      }
-    } catch {
-      expandedReplies.value = {
-        ...expandedReplies.value,
-        [thread.id]: { items: [], nextCursor: null, loading: false, failed: true }
-      }
-    }
-  }
-
-  async function loadMoreReplies(thread: PublicCommentThread) {
-    const state = expandedReplies.value[thread.id]
-    if (!state?.nextCursor || state.loading) return
-
-    expandedReplies.value = {
-      ...expandedReplies.value,
-      [thread.id]: { ...state, loading: true }
-    }
-
-    try {
-      const data = await fetchReplies(thread.id, state.nextCursor)
-      expandedReplies.value = {
-        ...expandedReplies.value,
-        [thread.id]: {
-          items: [...state.items, ...data.items],
-          nextCursor: data.nextCursor,
-          loading: false,
-          failed: false
-        }
-      }
-    } catch {
-      expandedReplies.value = {
-        ...expandedReplies.value,
-        [thread.id]: { ...state, loading: false, failed: true }
-      }
-    }
-  }
-
-  async function fetchReplies(threadRootId: number, cursor: string | null) {
-    const response = await $fetch<{ data: PublicCommentRepliesPayload }>(
-      `/api/posts/${encodeURIComponent(options.postSlug.value)}/comments/${threadRootId}/replies`,
-      { query: { cursor: cursor || undefined } }
-    )
-    return response.data
-  }
 
   async function submit(input: SubmitCommentInput): Promise<SubmitCommentResult> {
     const body = input.body.trim()
@@ -378,49 +321,6 @@ export function createPostCommentsContext(options: {
       return null
     } catch (error) {
       return classifyCommentError(error)
-    }
-  }
-
-  function draftStorageKey(identity: CommentIdentityChoice, targetId: number | null, postId = options.postId.value) {
-    // 草稿按文章、身份和回复对象隔离。换身份或换回复对象时互不串味。
-    return `blog-comment-draft:${postId}:${identity}:${targetId ?? 0}`
-  }
-
-  function readDraft(identity: CommentIdentityChoice, targetId: number | null, postId = options.postId.value): CommentDraft | null {
-    if (typeof sessionStorage === 'undefined') return null
-
-    try {
-      const raw = sessionStorage.getItem(draftStorageKey(identity, targetId, postId))
-      if (!raw) return null
-      const parsed = JSON.parse(raw) as Partial<CommentDraft>
-      if (typeof parsed?.body !== 'string') return null
-      return {
-        body: parsed.body,
-        requestId: typeof parsed.requestId === 'string' && parsed.requestId ? parsed.requestId : createRequestId(),
-        displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined
-      }
-    } catch {
-      return null
-    }
-  }
-
-  function writeDraft(identity: CommentIdentityChoice, targetId: number | null, draft: CommentDraft) {
-    if (typeof sessionStorage === 'undefined') return
-
-    try {
-      sessionStorage.setItem(draftStorageKey(identity, targetId), JSON.stringify(draft))
-    } catch {
-      // 隐私模式下 sessionStorage 可能不可写，放弃保存草稿，不影响提交。
-    }
-  }
-
-  function clearDraft(identity: CommentIdentityChoice, targetId: number | null, postId = options.postId.value) {
-    if (typeof sessionStorage === 'undefined') return
-
-    try {
-      sessionStorage.removeItem(draftStorageKey(identity, targetId, postId))
-    } catch {
-      // 同上，忽略。
     }
   }
 
@@ -510,17 +410,4 @@ function readRetryAfter(error: unknown) {
   return null
 }
 
-/** 生成一个 UUID 形态的请求编号。非安全上下文里没有 randomUUID，用随机数兜底。 */
-export function createRequestId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-
-  const bytes = new Uint8Array(16)
-  crypto.getRandomValues(bytes)
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80
-  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
-
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
+export { createRequestId } from './comments/useCommentDrafts'

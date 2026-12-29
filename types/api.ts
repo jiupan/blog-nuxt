@@ -34,13 +34,6 @@ export type ApiErrorData = {
   [key: string]: unknown
 }
 
-export type ApiErrorResult = {
-  statusCode?: number
-  statusMessage?: string
-  message?: string
-  data?: ApiErrorData
-}
-
 export type PaginationPayload<T> = {
   items: T[]
   total: number
@@ -48,27 +41,7 @@ export type PaginationPayload<T> = {
   pageSize: number
 }
 
-export type CountPayload = {
-  total: number
-}
-
-export type GalleryImagePayload = {
-  name: string
-  url: string
-  size?: number
-  width?: number | null
-  height?: number | null
-  collection?: string
-  updatedAt: string
-}
-
-export type PublicMemeImagePayload = {
-  name: string
-  url: string
-  updatedAt: string
-  memeGroup: string | null
-}
-
+export type * from './dto/media'
 export type * from './dto/post'
 export type * from './dto/taxonomy'
 export type * from './dto/menu'

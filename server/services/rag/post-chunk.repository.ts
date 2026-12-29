@@ -31,38 +31,6 @@ export type ChunkSearchFilters = {
   tagId?: number
 }
 
-export async function deletePostChunksByPostId(postId: number) {
-  await prisma.postChunk.deleteMany({ where: { postId } })
-}
-
-export async function insertPostChunk(chunk: PreparedPostChunk, embedding: number[], embeddingModel: string, embeddingDim: number) {
-  await prisma.$executeRawUnsafe(
-    `INSERT INTO "PostChunk" (
-      "postId", "chunkIndex", "title", "slug", "summary", "content", "headingPath", "contentHash",
-      "tokenCount", "categoryId", "tagIds", "embeddingModel", "embeddingDim", "embedding", "status",
-      "indexedAt", "createdAt", "updatedAt"
-    ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8,
-      $9, $10, $11, $12, $13, $14::vector, 'ACTIVE',
-      CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-    )`,
-    chunk.postId,
-    chunk.chunkIndex,
-    chunk.title,
-    chunk.slug,
-    chunk.summary || null,
-    chunk.content,
-    chunk.headingPath || null,
-    chunk.contentHash,
-    chunk.tokenCount,
-    chunk.categoryId || null,
-    JSON.stringify(chunk.tagIds),
-    embeddingModel,
-    embeddingDim,
-    toVectorLiteral(embedding)
-  )
-}
-
 export async function replacePostChunks(
   tx: Prisma.TransactionClient,
   postId: number,

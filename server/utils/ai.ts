@@ -5,7 +5,7 @@ export type {
   RelatedPostsResult,
   SeoCheckAdviceResult,
   SeoMetaResult,
-  SummaryPost,
+  AiPostInput,
   WritingAssistantOption,
   WritingAssistantResult
 } from '~~/server/services/ai/types'

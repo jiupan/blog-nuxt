@@ -1,4 +1,6 @@
-import { prisma } from '~~/server/utils/prisma'
+import { buildPublishedPostWhere } from '../posts/post-visibility'
+import { markdownToPlainText } from '../../utils/markdown-text'
+import { prisma } from '../../utils/prisma'
 
 export type CurrentPostForRelated = {
   postId?: number
@@ -39,11 +41,7 @@ export async function buildRelatedPostCandidates(input: CurrentPostForRelated) {
       ? prisma.tag.findMany({ where: { id: { in: input.tagIds } }, select: { id: true, name: true } })
       : Promise.resolve([]),
     prisma.post.findMany({
-      where: {
-        status: 'PUBLISHED',
-        publishedAt: { lte: now },
-        ...(input.postId ? { id: { not: input.postId } } : {})
-      },
+      where: buildPublishedPostWhere(input.postId ? { id: { not: input.postId } } : {}, now),
       include: {
         category: true,
         tags: { include: { tag: true } }
@@ -110,7 +108,7 @@ export async function buildRelatedPostCandidates(input: CurrentPostForRelated) {
     current: {
       title: input.title,
       summary: input.summary || null,
-      contentExcerpt: cleanText(input.content).slice(0, 2000),
+      contentExcerpt: markdownToPlainText(input.content).slice(0, 2000),
       categoryName: category?.name || null,
       tagNames: tags.map((tag) => tag.name)
     },
@@ -121,23 +119,11 @@ export async function buildRelatedPostCandidates(input: CurrentPostForRelated) {
 }
 
 function extractKeywords(values: string[]) {
-  const text = cleanText(values.join(' '))
+  const text = markdownToPlainText(values.join(' '))
   const words = text
     .split(/[\s,，.。;；:：!！?？()[\]{}"'“”‘’、/\\|<>《》]+/)
     .map((word) => word.trim())
     .filter((word) => word.length >= 2 && word.length <= 24)
 
   return [...new Set(words)].slice(0, 12)
-}
-
-function cleanText(content: string) {
-  return content
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[[^\]]*]\([^)]+\)/g, ' ')
-    .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/[#>*_~-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
 }

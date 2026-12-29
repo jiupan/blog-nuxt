@@ -294,209 +294,59 @@
 
 <script setup lang="ts">
 import { useAdminUnsavedChanges } from '~/composables/useAdminUnsavedChanges'
-import AdminDragHandle from '~/components/admin/DragHandle.vue'
-import { defineComponent, h, resolveComponent } from 'vue'
 import type { ApiResult } from '~~/types/api'
-import type { MenuGroup, MenuItem, MenuItemType, MenuLocation } from '~~/types/dto/menu'
+import type { MenuGroup, MenuItem } from '~~/types/dto/menu'
 import type { TaxonomyItem } from '~~/types/dto/taxonomy'
 import { getApiErrorMessage } from '~/utils/api-error'
+import { MenuTreeItem } from '~/components/admin/MenuTreeItem'
+import {
+  itemTypeOptions,
+  pageOptions,
+  iconPresets,
+  sortMenus,
+  normalizeItems,
+  locationLabel,
+  normalizeMenuLocation,
+  typeLabel,
+  itemUrl,
+  itemIcon
+} from '~/utils/admin/menu-items'
+import { useMenuTree } from '~/composables/admin/useMenuTree'
 
 definePageMeta({
   layout: 'admin',
   middleware: 'admin-auth'
 })
 
-type TreeNode = {
-  item: MenuItem
-  children: MenuItem[]
-}
-
-const MenuTreeItem = defineComponent({
-  name: 'MenuTreeItem',
-  props: {
-    item: { type: Object as () => MenuItem, required: true },
-    childCount: { type: Number, default: 0 },
-    groupOpen: { type: Boolean, default: false },
-    selectedItemId: { type: Number as () => number | null, default: null },
-    canMoveUp: { type: Boolean, default: false },
-    canMoveDown: { type: Boolean, default: false },
-    canIndent: { type: Boolean, default: false },
-    canOutdent: { type: Boolean, default: false },
-    canAddChild: { type: Boolean, default: false },
-    isChild: { type: Boolean, default: false },
-    typeLabel: {
-      type: Function as unknown as () => (value: MenuItemType) => string,
-      required: true
-    },
-    itemUrl: { type: Function as unknown as () => (item: MenuItem) => string, required: true },
-    itemIcon: { type: Function as unknown as () => (item: MenuItem) => string, required: true }
-  },
-  emits: ['select', 'toggle-group', 'add-child', 'move', 'indent', 'outdent', 'duplicate', 'delete'],
-  setup(props, { emit }) {
-    const UIcon = resolveComponent('UIcon')
-    const UDropdownMenu = resolveComponent('UDropdownMenu')
-    const moveActions = computed(() => [
-      { label: '上移', icon: 'i-lucide-arrow-up', disabled: !props.canMoveUp, onSelect: () => emit('move', props.item, -1) },
-      { label: '下移', icon: 'i-lucide-arrow-down', disabled: !props.canMoveDown, onSelect: () => emit('move', props.item, 1) }
-    ])
-    const deleteAction = {
-      label: '删除', icon: 'i-lucide-trash-2', color: 'error', onSelect: () => emit('delete', props.item.id)
-    }
-
-    return () =>
-      h(
-        'article',
-        {
-          class: [
-            'menu-node',
-            props.isChild ? 'is-child' : '',
-            props.selectedItemId === props.item.id ? 'is-active' : '',
-            !props.item.isVisible ? 'is-muted' : ''
-          ]
-        },
-        [
-          h(AdminDragHandle, {
-            label: props.item.title || '菜单项',
-            class: props.isChild ? 'menu-child-handle' : 'menu-root-handle'
-          }),
-          props.childCount
-            ? h('button', {
-                type: 'button',
-                class: 'node-fold',
-                'aria-label': `${props.groupOpen ? '折叠' : '展开'}${props.item.title || '未命名菜单'}的子菜单`,
-                'aria-expanded': props.groupOpen,
-                'aria-controls': `menu-children-${props.item.id}`,
-                onClick: () => emit('toggle-group', props.item)
-              }, [h(UIcon, { name: 'i-lucide-chevron-right', class: 'size-4', 'aria-hidden': 'true' })])
-            : h('span', { class: 'node-fold', 'aria-hidden': 'true' }),
-          h('button', {
-            type: 'button',
-            class: 'node-select',
-            'aria-current': props.selectedItemId === props.item.id ? 'true' : undefined,
-            onClick: () => emit('select', props.item)
-          }, [
-            h('span', { class: 'node-icon' }, [
-              h(UIcon, { name: props.itemIcon(props.item), class: 'size-5', 'aria-hidden': 'true' })
-            ]),
-            h('span', { class: 'node-content' }, [
-              h('span', { class: 'node-heading' }, [
-                h('strong', props.item.title || '未命名菜单'),
-                props.childCount ? h('span', { class: 'node-child-count' }, `${props.childCount} 项`) : null
-              ]),
-              h('small', [
-                props.itemUrl(props.item),
-                props.item.targetBlank
-                  ? h(UIcon, { name: 'i-lucide-external-link', class: 'size-3' })
-                  : null
-              ])
-            ])
-          ]),
-          props.canAddChild
-            ? h('button', {
-                type: 'button',
-                class: 'node-add-child',
-                title: '添加子菜单',
-                'aria-label': `为${props.item.title || '未命名菜单'}添加子菜单`,
-                onClick: () => emit('add-child', props.item)
-              }, [h(UIcon, { name: 'i-lucide-plus', class: 'size-4', 'aria-hidden': 'true' })])
-            : null,
-          h('div', { class: 'node-tools' }, [
-            ...moveActions.value.map((action) => h('button', {
-              key: action.label,
-              type: 'button',
-              title: action.label,
-              disabled: action.disabled,
-              onClick: action.onSelect
-            }, [h(UIcon, { name: action.icon, class: 'size-4' })])),
-            h('span', { class: 'node-tool-divider' }),
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'node-danger-tool',
-                title: deleteAction.label,
-                onClick: deleteAction.onSelect
-              },
-              [h(UIcon, { name: deleteAction.icon, class: 'size-4' })]
-            )
-          ]),
-          h(UDropdownMenu, { items: [moveActions.value, [deleteAction]], content: { align: 'end' } }, {
-            default: () => h('button', {
-              type: 'button',
-              class: 'node-more',
-              'aria-label': `${props.item.title || '未命名菜单'}的更多操作`
-            }, [h(UIcon, { name: 'i-lucide-ellipsis', class: 'size-4', 'aria-hidden': 'true' })])
-          })
-        ]
-      )
-  }
-})
-
 const toast = useToast()
 const saving = ref(false)
 const saveError = ref('')
-const menus = ref<MenuGroup[]>([])
+const {
+  menus,
+  selectedMenuId,
+  expandedItemId,
+  openGroupIds,
+  selectedMenu,
+  treeItems,
+  activeItem,
+  activeItemId,
+  selectItem,
+  isGroupOpen,
+  toggleGroup,
+  createQuickMenu,
+  addRootMenuItem,
+  addChildMenuItem,
+  reorderRoots,
+  reorderChildren,
+  moveItem,
+  indentItem,
+  outdentItem,
+  duplicateItem,
+  deleteMenuItem,
+  canMove,
+  canIndent
+} = useMenuTree()
 const snapshot = ref('')
-const selectedMenuId = ref<number | null>(null)
-const expandedItemId = ref<number | null>(null)
-const openGroupIds = ref(new Set<number>())
-
-const locationOptions: Array<{ label: string; value: MenuLocation }> = [
-  { label: '主导航菜单', value: 'PRIMARY' },
-  { label: '底部链接菜单', value: 'FOOTER' },
-  { label: '移动端备用菜单', value: 'MOBILE' },
-  { label: '自定义菜单', value: 'CUSTOM' }
-]
-
-const itemTypeOptions: Array<{ label: string; value: MenuItemType }> = [
-  { label: '自定义链接', value: 'CUSTOM' },
-  { label: '首页', value: 'HOME' },
-  { label: '归档', value: 'ARCHIVE' },
-  { label: '分类', value: 'CATEGORY' },
-  { label: '标签', value: 'TAG' },
-  { label: '页面', value: 'PAGE' }
-]
-
-const pageOptions = [
-  { label: '关于', url: '/about', slug: 'about' },
-  { label: '网站导航', url: '/link', slug: 'link' },
-  { label: '文章归档', url: '/archive', slug: 'archive' },
-  { label: '后台', url: '/admin', slug: 'admin' }
-]
-
-const iconPresets: Array<{ label: string; name: string }> = [
-  { label: '首页', name: 'i-lucide-house' },
-  { label: '文章', name: 'i-lucide-file-text' },
-  { label: '标签', name: 'i-lucide-tag' },
-  { label: '用户', name: 'i-lucide-user' },
-  { label: '搜索', name: 'i-lucide-search' },
-  { label: '设置', name: 'i-lucide-settings' },
-  { label: '链接', name: 'i-lucide-link' },
-  { label: '说明', name: 'i-lucide-info' },
-  { label: '评论', name: 'i-lucide-message-square' },
-  { label: '归档', name: 'i-lucide-archive' },
-  { label: '外链', name: 'i-lucide-monitor' },
-  { label: '分类', name: 'i-lucide-grid-2x2' }
-]
-
-const selectedMenu = computed(
-  () => menus.value.find((menu) => menu.id === selectedMenuId.value) || null
-)
-const selectedItems = computed(() => normalizeItems(selectedMenu.value?.items || []))
-const treeItems = computed<TreeNode[]>(() => {
-  const roots = selectedItems.value.filter((item) => !item.parentId)
-  return roots.map((item) => ({
-    item,
-    children: selectedItems.value.filter((child) => child.parentId === item.id)
-  }))
-})
-const activeItem = computed(
-  () =>
-    selectedItems.value.find((item) => item.id === expandedItemId.value) ||
-    treeItems.value[0]?.item ||
-    null
-)
-const activeItemId = computed(() => activeItem.value?.id ?? null)
 const route = useRoute()
 const router = useRouter()
 const menuLocation = computed(() => normalizeMenuLocation(String(route.query.location || 'PRIMARY').toUpperCase()))
@@ -588,23 +438,6 @@ watch(menuLocation, (desired) => {
   if (menu) selectMenu(menu)
 })
 
-function selectItem(item: MenuItem) {
-  expandedItemId.value = item.id
-}
-
-function isGroupOpen(id: number | null) {
-  return id !== null && openGroupIds.value.has(id)
-}
-
-function toggleGroup(item: MenuItem) {
-  if (item.id === null) return
-  if (openGroupIds.value.delete(item.id)) {
-    if (activeItem.value?.parentId === item.id) selectItem(item)
-  } else {
-    openGroupIds.value.add(item.id)
-  }
-}
-
 function syncActiveItemType() {
   if (!activeItem.value) return
   activeItem.value.targetId = null
@@ -675,158 +508,6 @@ function syncActiveItemPage() {
   activeItem.value.targetSlug = page.slug
 }
 
-function sortMenus(value: MenuGroup[]) {
-  const locationOrder: Record<MenuLocation, number> = {
-    PRIMARY: 0,
-    FOOTER: 1,
-    MOBILE: 2,
-    CUSTOM: 3
-  }
-  return value.slice().sort((a, b) => {
-    const locationDiff =
-      locationOrder[normalizeMenuLocation(a.location)] -
-      locationOrder[normalizeMenuLocation(b.location)]
-    return locationDiff || (a.id || 0) - (b.id || 0)
-  })
-}
-
-function createQuickMenu() {
-  const menu: MenuGroup = {
-    id: createTempId(),
-    name: `新菜单 ${menus.value.length + 1}`,
-    slug: '',
-    description: '',
-    location: menus.value.length === 0 ? 'PRIMARY' : 'CUSTOM',
-    isActive: true,
-    items: []
-  }
-  menus.value.push(menu)
-  selectedMenuId.value = menu.id
-  addRootMenuItem()
-}
-
-function addRootMenuItem() {
-  if (!selectedMenu.value) {
-    createQuickMenu()
-    return
-  }
-
-  const item: MenuItem = {
-    id: createTempId(),
-    parentId: null,
-    title: '新菜单',
-    url: '/',
-    type: 'PAGE',
-    targetId: null,
-    targetSlug: '',
-    targetBlank: false,
-    badge: '',
-    icon: 'i-lucide-file-text',
-    sort: nextSort(null),
-    isVisible: true
-  }
-  selectedMenu.value.items.push(item)
-  expandedItemId.value = item.id
-}
-
-function addChildMenuItem(parent: MenuItem) {
-  if (!selectedMenu.value) return
-  if (!parent.id) parent.id = createTempId()
-
-  const item: MenuItem = {
-    id: createTempId(),
-    parentId: parent.id,
-    title: '子菜单',
-    url: '/',
-    type: 'PAGE',
-    targetId: null,
-    targetSlug: '',
-    targetBlank: false,
-    badge: '',
-    icon: 'i-lucide-file-text',
-    sort: nextSort(parent.id),
-    isVisible: true
-  }
-
-  selectedMenu.value.items.push(item)
-  openGroupIds.value.add(parent.id)
-  expandedItemId.value = item.id
-}
-
-function reorderRoots(nodes: TreeNode[]) {
-  nodes.forEach((node, index) => {
-    node.item.sort = index
-  })
-}
-function reorderChildren(items: MenuItem[]) {
-  items.forEach((item, index) => {
-    item.sort = index
-  })
-}
-
-function moveItem(item: MenuItem, direction: -1 | 1) {
-  if (!selectedMenu.value) return
-  const siblings = getSiblings(item)
-  const index = siblings.findIndex((sibling) => sibling.id === item.id)
-  const targetIndex = index + direction
-  if (index < 0 || targetIndex < 0 || targetIndex >= siblings.length) return
-
-  const target = siblings[targetIndex]
-  if (!target) return
-  const currentSort = item.sort
-  item.sort = target.sort
-  target.sort = currentSort
-  normalizeSort(item.parentId ?? null)
-}
-
-function indentItem(item: MenuItem) {
-  if (!selectedMenu.value || item.parentId) return
-  const roots = getSiblings(item)
-  const index = roots.findIndex((sibling) => sibling.id === item.id)
-  const parent = roots[index - 1]
-  if (!parent?.id) return
-  item.parentId = parent.id
-  item.sort = nextSort(parent.id)
-  normalizeSort(null)
-  normalizeSort(parent.id)
-}
-
-function outdentItem(item: MenuItem) {
-  if (!selectedMenu.value || !item.parentId) return
-  const parent = selectedMenu.value.items.find((menuItem) => menuItem.id === item.parentId)
-  item.parentId = null
-  item.sort = parent ? parent.sort + 1 : nextSort(null)
-  normalizeSort(null)
-}
-
-function duplicateItem(item: MenuItem) {
-  if (!selectedMenu.value) return
-  const copy = {
-    ...structuredClone(item),
-    id: createTempId(),
-    title: `${item.title} 副本`,
-    sort: nextSort(item.parentId ?? null)
-  }
-  selectedMenu.value.items.push(copy)
-  expandedItemId.value = copy.id
-}
-
-function deleteMenuItem(id: number | null) {
-  if (!selectedMenu.value) return
-  const deletedItem = selectedItems.value.find((item) => item.id === id)
-  const childIds = selectedMenu.value.items
-    .filter((item) => item.parentId === id)
-    .map((item) => item.id)
-  selectedMenu.value.items = selectedMenu.value.items.filter(
-    (item) => item.id !== id && !childIds.includes(item.id)
-  )
-  normalizeSort(null)
-  if (id !== null) openGroupIds.value.delete(id)
-  if (!selectedItems.value.some((item) => item.id === expandedItemId.value)) {
-    expandedItemId.value = deletedItem?.parentId ?? treeItems.value[0]?.item.id ?? null
-  }
-}
-
 function findSavedItem(item: MenuItem, menu: MenuGroup, savedMenu: MenuGroup): MenuItem | undefined {
   if (item.id !== null && item.id > 0) {
     return savedMenu.items.find((saved) => saved.id === item.id)
@@ -891,84 +572,6 @@ async function saveMenus() {
     saving.value = false
   }
 }
-
-function getSiblings(item: MenuItem) {
-  return selectedItems.value.filter((sibling) => sibling.parentId === item.parentId)
-}
-
-function canMove(item: MenuItem, direction: -1 | 1) {
-  const siblings = getSiblings(item)
-  const index = siblings.findIndex((sibling) => sibling.id === item.id)
-  return direction === -1 ? index > 0 : index >= 0 && index < siblings.length - 1
-}
-
-function canIndent(item: MenuItem) {
-  if (item.parentId) return false
-  const siblings = getSiblings(item)
-  return siblings.findIndex((sibling) => sibling.id === item.id) > 0
-}
-
-function nextSort(parentId: number | null) {
-  const siblings = selectedMenu.value?.items.filter((item) => item.parentId === parentId) || []
-  return siblings.length ? Math.max(...siblings.map((item) => item.sort)) + 1 : 0
-}
-
-function normalizeSort(parentId: number | null) {
-  if (!selectedMenu.value) return
-  normalizeItems(selectedMenu.value.items)
-    .filter((item) => item.parentId === parentId)
-    .forEach((item, index) => {
-      item.sort = index
-    })
-}
-
-function normalizeItems(items: MenuItem[]) {
-  return items.slice().sort((a, b) => {
-    if ((a.parentId || 0) !== (b.parentId || 0)) return (a.parentId || 0) - (b.parentId || 0)
-    if (a.sort !== b.sort) return a.sort - b.sort
-    return (a.id || 0) - (b.id || 0)
-  })
-}
-
-function locationLabel(value: MenuLocation) {
-  return locationOptions.find((option) => option.value === value)?.label || value
-}
-
-function normalizeMenuLocation(value?: string | null): MenuLocation {
-  return value === 'PRIMARY' || value === 'FOOTER' || value === 'MOBILE' || value === 'CUSTOM'
-    ? value
-    : 'CUSTOM'
-}
-
-function typeLabel(value: MenuItemType) {
-  return itemTypeOptions.find((option) => option.value === value)?.label || value
-}
-
-function itemUrl(item: MenuItem) {
-  if (item.url) return item.url
-  if (item.type === 'HOME') return '/'
-  if (item.type === 'ARCHIVE') return '/archive'
-  if (item.type === 'CATEGORY' && item.targetSlug) return `/categories/${item.targetSlug}`
-  if (item.type === 'CATEGORY') return '全部分类'
-  if (item.type === 'TAG' && item.targetSlug) return `/tags/${item.targetSlug}`
-  if (item.type === 'TAG') return '全部标签'
-  return '未设置链接'
-}
-
-function itemIcon(item: MenuItem) {
-  if (item.icon) return item.icon
-  if (item.type === 'HOME') return 'i-lucide-house'
-  if (item.type === 'ARCHIVE') return 'i-lucide-archive'
-  if (item.type === 'CATEGORY') return 'i-lucide-grid-2x2'
-  if (item.type === 'TAG') return 'i-lucide-tag'
-  if (item.type === 'POST') return 'i-lucide-newspaper'
-  if (item.type === 'PAGE') return 'i-lucide-file-text'
-  return item.url?.startsWith('http') ? 'i-lucide-monitor' : 'i-lucide-link'
-}
-
-function createTempId() {
-  return -Date.now() - Math.floor(Math.random() * 1000)
-}
 </script>
 
 <style>
@@ -980,22 +583,6 @@ function createTempId() {
   color: #202633;
 }
 
-.menu-admin-header {
-  display: flex;
-  min-height: 3.75rem;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  border: 1px solid #e4e7ec;
-  border-radius: 10px;
-  background: #ffffff;
-  padding: 0.75rem 1rem;
-  box-shadow: none;
-}
-
-.menu-admin-title,
-.menu-admin-actions,
-.menu-admin-icon,
 .menu-node,
 .node-content small,
 .property-card-head,
@@ -1003,38 +590,6 @@ function createTempId() {
 .property-actions {
   display: flex;
   align-items: center;
-}
-
-.menu-admin-title {
-  gap: 0.75rem;
-}
-
-.menu-admin-icon {
-  width: 2rem;
-  height: 2rem;
-  justify-content: center;
-  border-radius: 0.6rem;
-  background: #efedf8;
-  color: #6554c0;
-}
-
-.menu-admin-title h1 {
-  margin: 0;
-  color: #202633;
-  font-size: 1.1rem;
-  font-weight: 550;
-  letter-spacing: 0;
-  line-height: 1.1;
-}
-
-.menu-admin-title p {
-  margin: 0.25rem 0 0;
-  color: #64748b;
-  font-size: 0.8rem;
-}
-
-.menu-admin-actions {
-  gap: 0.75rem;
 }
 
 .menu-admin-layout {
@@ -1155,7 +710,6 @@ function createTempId() {
   background: #a5b4fc;
 }
 
-.node-grip,
 button.node-fold,
 .node-add-child,
 .node-more,
@@ -1173,13 +727,6 @@ button.node-fold,
     background 0.2s ease;
 }
 
-.node-grip {
-  width: 1.5rem;
-  height: 1.5rem;
-  flex: 0 0 auto;
-}
-
-.node-grip:hover,
 .node-add-child:hover,
 .node-more:hover,
 .node-more[aria-expanded='true'],
@@ -1297,15 +844,6 @@ button.node-fold[aria-expanded='true'] {
   font-size: 0.78rem;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.node-type {
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 0.72rem;
-  padding: 0.25rem 0.55rem;
 }
 
 .node-tools {
@@ -1616,16 +1154,6 @@ button.node-fold[aria-expanded='true'] {
 @media (max-width: 760px) {
   .menu-admin-page {
     padding: 0;
-  }
-
-  .menu-admin-header {
-    flex-direction: column;
-    margin-bottom: 1rem;
-  }
-
-  .menu-admin-actions {
-    width: 100%;
-    flex-wrap: wrap;
   }
 
   .menu-tabs {
